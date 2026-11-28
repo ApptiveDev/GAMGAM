@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
+
 import '../mock/mock_data.dart';
 import '../models/appointment.dart';
 import '../models/decision_template.dart';
@@ -247,6 +249,10 @@ class MockAppointmentRepository extends AppointmentRepository {
         ));
   }
 
+  /// 목업은 메모리에 있는 값이 늘 최신이라 다시 받아올 것이 없다.
+  @override
+  Future<void> refreshVotes(String appointmentId) async {}
+
   @override
   Future<void> confirm(String appointmentId) async {
     await Future.delayed(_latency);
@@ -295,6 +301,10 @@ class MockAppointmentRepository extends AppointmentRepository {
     }
     notifyListeners();
   }
+
+  /// 서버에서 받은 값으로 약속 하나를 바꾼다. [mergeServerAppointments]와 달리 앱에 있던 후보를 남기지 않는다.
+  @protected
+  void updateFromServer(String id, Appointment Function(Appointment) change) => _update(id, change);
 
   void _update(String id, Appointment Function(Appointment) change) {
     final current = _items[id];

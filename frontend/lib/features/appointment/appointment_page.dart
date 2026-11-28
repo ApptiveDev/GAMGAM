@@ -53,6 +53,12 @@ class _AppointmentPageState extends State<AppointmentPage> {
   final _scroll = ScrollController();
 
   @override
+  void initState() {
+    super.initState();
+    context.read<AppointmentRepository>().refreshVotes(widget.appointmentId);
+  }
+
+  @override
   void dispose() {
     _scroll.dispose();
     super.dispose();

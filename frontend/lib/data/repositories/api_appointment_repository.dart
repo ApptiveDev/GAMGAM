@@ -5,6 +5,7 @@ import '../models/geo_point.dart';
 import '../models/participant.dart';
 import '../models/place.dart';
 import '../models/vote_option.dart';
+import '../models/vote_settings.dart';
 import 'mock_appointment_repository.dart';
 
 /// Spring Boot API를 읽는 기본 저장소입니다. 서버가 꺼져 있으면 목업 목록만 보여줍니다.
@@ -29,6 +30,41 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
       _merge(data.cast<Map<String, dynamic>>().map(_fromJson));
     } catch (_) {
       // 개발 중 서버가 꺼져 있어도 앱 화면은 계속 열리도록 한다.
+    }
+  }
+
+  @override
+  Future<void> refreshVotes(String appointmentId) async {
+    if (!isServerAppointment(appointmentId)) return;
+    try {
+      final json = await client.get('/api/v1/appointments/$appointmentId/votes') as Map<String, dynamic>;
+      final timePoll = json['timePoll'] as Map<String, dynamic>?;
+      final placePoll = json['placePoll'] as Map<String, dynamic>?;
+      final timeOptions = (json['timeOptions'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+      final placeOptions = (json['placeOptions'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+      updateFromServer(
+        appointmentId,
+        (a) => a.copyWith(
+          status: _status(json['status'] as String),
+          timeOptions: [
+            for (final o in timeOptions)
+              TimeOption(id: o['candidateId'] as String, value: DateTime.parse(o['time'] as String).toLocal(), voterIds: _userIds(o['voterIds'])),
+          ],
+          placeOptions: [
+            for (final o in placeOptions)
+              PlaceOption(id: o['candidateId'] as String, value: _place(o['place'] as Map<String, dynamic>), voterIds: _userIds(o['voterIds'])),
+          ],
+          timeVoteSettings: timePoll == null ? null : _settings(timePoll),
+          placeVoteSettings: placePoll == null ? null : _settings(placePoll),
+          // 종료됐지만 아직 확정 전(CLOSED)이면 "확정대기 중"으로 보여준다.
+          timeVoteClosed: timePoll == null ? null : timePoll['state'] == 'CLOSED',
+          placeVoteClosed: placePoll == null ? null : placePoll['state'] == 'CLOSED',
+          timeVoteDuration: timePoll == null ? null : _duration(timePoll),
+          placeVoteDuration: placePoll == null ? null : _duration(placePoll),
+        ),
+      );
+    } catch (_) {
+      // 받아오지 못하면 목록에서 읽어 둔 값을 그대로 보여준다.
     }
   }
 
@@ -71,11 +107,27 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
   /// 서버 user id 중 로그인한 나는 앱의 [me]로 바꿔 넣는다. 화면은 [me]의 id로 나를 찾는다.
   String _localId(String serverUserId) => serverUserId == client.user?.id ? me.id : serverUserId;
 
+  List<String> _userIds(Object? json) => [for (final id in json as List<dynamic>? ?? []) _localId(id as String)];
+
   /// 후보별 투표자. 서버는 `{candidateId: [userId]}`로 주고, 익명 투표면 빈 객체다.
   Map<String, List<String>> _voters(Object? json) => {
-        for (final MapEntry(:key, :value) in (json as Map<String, dynamic>? ?? {}).entries)
-          key: [for (final id in value as List<dynamic>) _localId(id as String)],
+        for (final MapEntry(:key, :value) in (json as Map<String, dynamic>? ?? {}).entries) key: _userIds(value),
       };
+
+  VoteSettings _settings(Map<String, dynamic> poll) => VoteSettings(
+        multiple: poll['multipleSelection'] as bool? ?? false,
+        anonymous: poll['anonymous'] as bool? ?? false,
+        allowAdd: poll['allowAddingOptions'] as bool? ?? true,
+      );
+
+  /// 설정을 저장한 시각과 마감 시각의 차이. 설정 전이거나 고를 수 있는 값이 아니면 null.
+  VoteDuration? _duration(Map<String, dynamic> poll) {
+    final startedAt = poll['startedAt'] as String?;
+    final endsAt = poll['endsAt'] as String?;
+    if (startedAt == null || endsAt == null) return null;
+    final length = DateTime.parse(endsAt).difference(DateTime.parse(startedAt));
+    return VoteDuration.values.where((d) => d.duration == length).firstOrNull;
+  }
 
   Appointment _fromJson(Map<String, dynamic> json) {
     final candidatesTime = (json['candidatesTime'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();

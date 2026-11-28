@@ -2,13 +2,14 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gamgam/data/api/api_client.dart';
+import 'package:gamgam/data/models/vote_settings.dart';
 import 'package:gamgam/data/repositories/api_appointment_repository.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
-  /// 로그인과 약속 목록만 있는 가짜 서버. 로그인한 나는 u-me다.
-  ApiClient fakeServer(List<Map<String, dynamic>> appointments) {
+  /// 로그인, 약속 목록, 투표 현황만 있는 가짜 서버. 로그인한 나는 u-me다.
+  ApiClient fakeServer(List<Map<String, dynamic>> appointments, {Map<String, dynamic>? votes}) {
     http.Response ok(Object? data) =>
         http.Response.bytes(utf8.encode(jsonEncode({'success': true, 'data': data})), 200, headers: {'content-type': 'application/json'});
     return ApiClient(
@@ -17,6 +18,7 @@ void main() {
                 'accessToken': 'token',
                 'user': {'id': 'u-me', 'name': '예은'},
               }),
+            final path when path.endsWith('/votes') => ok(votes),
             _ => ok(appointments),
           }),
     );
@@ -100,5 +102,72 @@ void main() {
     final option = repo.findById('a2')!.timeOptions.single;
     expect(option.id, 'time-uuid-1');
     expect(option.voteCount, 0);
+  });
+
+  test('투표 현황을 받아 득표·설정·확정대기 상태를 반영한다', () async {
+    final client = fakeServer(
+      [
+        {
+          'id': 'a1',
+          'name': '토요일 등산',
+          'template': 'BOTH',
+          'status': 'COORDINATING',
+          'hostId': 'u-me',
+          'candidatesTime': [
+            {'candidateId': 'time-uuid-1', 'time': '2026-12-05T10:00:00+09:00'},
+          ],
+        },
+      ],
+      votes: {
+        'appointmentId': 'a1',
+        'status': 'COORDINATING',
+        'timeOptions': [
+          {
+            'candidateId': 'time-uuid-1',
+            'time': '2026-12-05T10:00:00+09:00',
+            'voteCount': 2,
+            'voterIds': ['u-me', 'u-2'],
+            'votedByMe': true,
+          },
+          {
+            'candidateId': 'time-uuid-2',
+            'time': '2026-12-06T10:00:00+09:00',
+            'voteCount': 0,
+            'voterIds': <String>[],
+            'votedByMe': false,
+          },
+        ],
+        'placeOptions': <Object>[],
+        'timePoll': {
+          'multipleSelection': true,
+          'anonymous': false,
+          'allowAddingOptions': false,
+          'state': 'CLOSED',
+          'startedAt': '2026-12-01T00:00:00Z',
+          'endsAt': '2026-12-01T01:00:00Z',
+        },
+        'placePoll': {
+          'multipleSelection': false,
+          'anonymous': false,
+          'allowAddingOptions': true,
+          'state': 'EMPTY',
+          'startedAt': null,
+          'endsAt': null,
+        },
+      },
+    );
+    await client.login('a@gamgam.dev', 'password1');
+    final repo = ApiAppointmentRepository(client: client);
+    await repo.load();
+    await repo.refreshVotes('a1');
+
+    final a = repo.findById('a1')!;
+    expect(a.timeOptions.map((o) => o.id), ['time-uuid-1', 'time-uuid-2']);
+    expect(a.timeOptions.first.votedBy(repo.me.id), isTrue);
+    expect(a.timeVoteSettings.multiple, isTrue);
+    expect(a.timeVoteSettings.allowAdd, isFalse);
+    expect(a.timeVoteDuration, VoteDuration.hour1);
+    expect(a.awaitsTimeConfirm, isTrue);
+    expect(a.placeVoteClosed, isFalse);
   });
 }
