@@ -9,6 +9,8 @@ class Place {
     this.walkMinutes,
     this.imageAsset,
     this.address = '',
+    this.providerId,
+    this.mapUrl,
   });
 
   final String name;
@@ -30,6 +32,12 @@ class Place {
 
   /// 확정 화면에 보여줄 전체 주소. 없으면 [description].
   final String address;
+
+  /// 카카오 장소 ID. 장소 검색으로 고른 장소만 있다.
+  final String? providerId;
+
+  /// 카카오맵 장소 페이지 주소.
+  final String? mapUrl;
 
   /// "양식 · 도보 8분"
   List<String> get metaParts => [

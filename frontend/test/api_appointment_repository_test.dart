@@ -1,0 +1,104 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gamgam/data/api/api_client.dart';
+import 'package:gamgam/data/repositories/api_appointment_repository.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+void main() {
+  /// 로그인과 약속 목록만 있는 가짜 서버. 로그인한 나는 u-me다.
+  ApiClient fakeServer(List<Map<String, dynamic>> appointments) {
+    http.Response ok(Object? data) =>
+        http.Response.bytes(utf8.encode(jsonEncode({'success': true, 'data': data})), 200, headers: {'content-type': 'application/json'});
+    return ApiClient(
+      client: MockClient((request) async => switch (request.url.path) {
+            '/api/v1/auth/login' => ok({
+                'accessToken': 'token',
+                'user': {'id': 'u-me', 'name': '예은'},
+              }),
+            _ => ok(appointments),
+          }),
+    );
+  }
+
+  test('서버 후보 id와 후보별 투표자를 그대로 읽는다', () async {
+    final client = fakeServer([
+      {
+        'id': 'a1',
+        'name': '토요일 등산',
+        'template': 'BOTH',
+        'status': 'COORDINATING',
+        'hostId': 'u-me',
+        'members': [
+          {'userId': 'u-me', 'name': '예은'},
+          {'userId': 'u-2', 'name': '도윤'},
+        ],
+        'candidatesTime': [
+          {'candidateId': 'time-uuid-1', 'time': '2026-12-05T10:00:00+09:00'},
+          {'candidateId': 'time-uuid-2', 'time': '2026-12-06T10:00:00+09:00'},
+        ],
+        'candidatesPlace': [
+          {
+            'candidateId': 'place-uuid-1',
+            'place': {
+              'name': '성수다락',
+              'latitude': 37.5444,
+              'longitude': 127.0374,
+              'address': '서울 성동구 뚝섬로9길 20',
+              'category': '양식',
+              'providerId': 'kakao-1',
+              'mapUrl': 'https://place.map.kakao.com/1',
+            },
+          },
+        ],
+        'timeVotes': {
+          'time-uuid-1': ['u-me', 'u-2'],
+        },
+        'placeVotes': {
+          'place-uuid-1': ['u-2'],
+        },
+      },
+    ]);
+    await client.login('a@gamgam.dev', 'password1');
+    final repo = ApiAppointmentRepository(client: client);
+    await repo.load();
+
+    final a = repo.findById('a1')!;
+    expect(a.timeOptions.map((o) => o.id), ['time-uuid-1', 'time-uuid-2']);
+    expect(a.timeOptions.first.voteCount, 2);
+    expect(a.timeOptions.first.votedBy(repo.me.id), isTrue);
+    expect(a.timeOptions.last.voteCount, 0);
+
+    final place = a.placeOptions.single;
+    expect(place.id, 'place-uuid-1');
+    expect(place.voterIds, ['u-2']);
+    expect(place.value.address, '서울 성동구 뚝섬로9길 20');
+    expect(place.value.category, '양식');
+    expect(place.value.providerId, 'kakao-1');
+    expect(place.value.mapUrl, 'https://place.map.kakao.com/1');
+  });
+
+  test('익명 투표면 투표자 맵이 비어 있어도 후보는 읽는다', () async {
+    final client = fakeServer([
+      {
+        'id': 'a2',
+        'name': '익명 약속',
+        'template': 'TIME_ONLY',
+        'status': 'COORDINATING',
+        'hostId': 'u-me',
+        'candidatesTime': [
+          {'candidateId': 'time-uuid-1', 'time': '2026-12-05T10:00:00+09:00'},
+        ],
+        'timeVotes': <String, dynamic>{},
+      },
+    ]);
+    await client.login('a@gamgam.dev', 'password1');
+    final repo = ApiAppointmentRepository(client: client);
+    await repo.load();
+
+    final option = repo.findById('a2')!.timeOptions.single;
+    expect(option.id, 'time-uuid-1');
+    expect(option.voteCount, 0);
+  });
+}

@@ -62,14 +62,26 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
         'name': place.name,
         'latitude': place.location?.latitude,
         'longitude': place.location?.longitude,
+        if (place.address.isNotEmpty) 'address': place.address,
+        if (place.category.isNotEmpty) 'category': place.category,
+        'providerId': place.providerId,
+        'mapUrl': place.mapUrl,
       };
 
   /// 서버 user id 중 로그인한 나는 앱의 [me]로 바꿔 넣는다. 화면은 [me]의 id로 나를 찾는다.
   String _localId(String serverUserId) => serverUserId == client.user?.id ? me.id : serverUserId;
 
+  /// 후보별 투표자. 서버는 `{candidateId: [userId]}`로 주고, 익명 투표면 빈 객체다.
+  Map<String, List<String>> _voters(Object? json) => {
+        for (final MapEntry(:key, :value) in (json as Map<String, dynamic>? ?? {}).entries)
+          key: [for (final id in value as List<dynamic>) _localId(id as String)],
+      };
+
   Appointment _fromJson(Map<String, dynamic> json) {
-    final candidatesTime = (json['candidatesTime'] as List<dynamic>? ?? []).cast<String>();
+    final candidatesTime = (json['candidatesTime'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
     final candidatesPlace = (json['candidatesPlace'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+    final timeVoters = _voters(json['timeVotes']);
+    final placeVoters = _voters(json['placeVotes']);
     final members = (json['members'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
     final others = [
       for (final m in members)
@@ -84,13 +96,22 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
       inviteCode: json['inviteCode'] as String? ?? json['id'] as String,
       participants: [me, ...others],
       status: _status(json['status'] as String),
+      // 후보 id는 서버가 준 candidateId를 그대로 쓴다. 수정·삭제·확정 API가 이 id를 받는다.
       timeOptions: [
-        for (final (index, value) in candidatesTime.indexed)
-          TimeOption(id: 't$index', value: DateTime.parse(value).toLocal()),
+        for (final c in candidatesTime)
+          TimeOption(
+            id: c['candidateId'] as String,
+            value: DateTime.parse(c['time'] as String).toLocal(),
+            voterIds: timeVoters[c['candidateId']] ?? const [],
+          ),
       ],
       placeOptions: [
-        for (final (index, value) in candidatesPlace.indexed)
-          PlaceOption(id: 'p$index', value: _place(value)),
+        for (final c in candidatesPlace)
+          PlaceOption(
+            id: c['candidateId'] as String,
+            value: _place(c['place'] as Map<String, dynamic>),
+            voterIds: placeVoters[c['candidateId']] ?? const [],
+          ),
       ],
       confirmedTime: json['confirmedTime'] == null ? null : DateTime.parse(json['confirmedTime'] as String).toLocal(),
       confirmedPlace: json['confirmedPlace'] == null ? null : _place(json['confirmedPlace'] as Map<String, dynamic>),
@@ -103,6 +124,10 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
     return Place(
       name: json['name'] as String,
       location: latitude == null || longitude == null ? null : GeoPoint(latitude.toDouble(), longitude.toDouble()),
+      address: json['address'] as String? ?? '',
+      category: json['category'] as String? ?? '',
+      providerId: json['providerId'] as String?,
+      mapUrl: json['mapUrl'] as String?,
     );
   }
 
