@@ -8,20 +8,26 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
-  /// 로그인, 약속 목록, 투표 현황·종료만 있는 가짜 서버. 로그인한 나는 u-me다.
-  /// 받은 요청은 [calls]에 "POST /api/v1/..." 꼴로 남는다.
-  ApiClient fakeServer(List<Map<String, dynamic>> appointments, {Map<String, dynamic>? votes, List<String>? calls}) {
+  /// 로그인, 약속 목록, 투표 현황·종료·후보 추가, 확정만 있는 가짜 서버. 로그인한 나는 u-me다.
+  /// 받은 요청은 [calls]에 "POST /api/v1/... {본문}" 꼴로 남는다. 확정은 [confirmed]를 돌려준다.
+  ApiClient fakeServer(
+    List<Map<String, dynamic>> appointments, {
+    Map<String, dynamic>? votes,
+    Map<String, dynamic>? confirmed,
+    List<String>? calls,
+  }) {
     http.Response ok(Object? data) =>
         http.Response.bytes(utf8.encode(jsonEncode({'success': true, 'data': data})), 200, headers: {'content-type': 'application/json'});
     return ApiClient(
       client: MockClient((request) async {
-        calls?.add('${request.method} ${request.url.path}');
+        calls?.add('${request.method} ${request.url.path} ${request.body}'.trim());
         return switch (request.url.path) {
           '/api/v1/auth/login' => ok({
               'accessToken': 'token',
               'user': {'id': 'u-me', 'name': '예은'},
             }),
-          final path when path.endsWith('/votes') || path.endsWith('/close') => ok(votes),
+          final path when path.contains('/confirm/') => ok(confirmed),
+          final path when path.endsWith('/votes') || path.endsWith('/close') || path.endsWith('-candidates') => ok(votes),
           _ => ok(appointments),
         };
       }),
@@ -204,5 +210,79 @@ void main() {
 
     expect(calls, contains('POST /api/v1/appointments/a1/polls/PLACE/close'));
     expect(repo.findById('a1')!.awaitsPlaceConfirm, isTrue);
+  });
+
+  test('이미 있는 장소 후보는 이름과 좌표로 찾아 그 id로만 확정한다', () async {
+    Map<String, dynamic> starbucks(String id, double latitude) => {
+          'candidateId': id,
+          'place': {'name': '스타벅스', 'latitude': latitude, 'longitude': 127.0},
+        };
+    final calls = <String>[];
+    final client = fakeServer(
+      [
+        {
+          'id': 'a1',
+          'name': '토요일 등산',
+          'template': 'PLACE_ONLY',
+          'status': 'COORDINATING',
+          'hostId': 'u-me',
+          'candidatesPlace': [starbucks('gangnam', 37.49), starbucks('seongsu', 37.54)],
+        },
+      ],
+      confirmed: {
+        'id': 'a1',
+        'name': '토요일 등산',
+        'template': 'PLACE_ONLY',
+        'status': 'CONFIRMED',
+        'confirmedPlace': {'name': '스타벅스', 'latitude': 37.54, 'longitude': 127.0},
+      },
+      calls: calls,
+    );
+    await client.login('a@gamgam.dev', 'password1');
+    final repo = ApiAppointmentRepository(client: client);
+    await repo.load();
+
+    // 확정하기 페이지에서 성수점을 고른 경우. 이름이 같은 강남점과 헷갈리면 안 된다.
+    final seongsu = repo.findById('a1')!.placeOptions.last.value;
+    await repo.decidePlace('a1', seongsu);
+
+    expect(calls.where((c) => c.contains('-candidates')), isEmpty);
+    expect(calls, contains('POST /api/v1/appointments/a1/confirm/place {"candidateId":"seongsu"}'));
+    final a = repo.findById('a1')!;
+    expect(a.isConfirmed, isTrue);
+    expect(a.confirmedPlace!.location!.latitude, 37.54);
+  });
+
+  test('바로 정하기로 새 시간을 고르면 후보로 추가하고 받은 id로 확정한다', () async {
+    final calls = <String>[];
+    final client = fakeServer(
+      [
+        {'id': 'a1', 'name': '토요일 등산', 'template': 'TIME_ONLY', 'status': 'COORDINATING', 'hostId': 'u-me'},
+      ],
+      votes: {
+        'status': 'COORDINATING',
+        'timeOptions': [
+          {'candidateId': 'new-time', 'time': '2026-12-05T01:00:00Z', 'voteCount': 0, 'voterIds': <String>[], 'votedByMe': false},
+        ],
+        'placeOptions': <Object>[],
+      },
+      confirmed: {
+        'id': 'a1',
+        'name': '토요일 등산',
+        'template': 'TIME_ONLY',
+        'status': 'CONFIRMED',
+        'confirmedTime': '2026-12-05T10:00:00+09:00',
+      },
+      calls: calls,
+    );
+    await client.login('a@gamgam.dev', 'password1');
+    final repo = ApiAppointmentRepository(client: client);
+    await repo.load();
+
+    await repo.decideTime('a1', DateTime.utc(2026, 12, 5, 1).toLocal());
+
+    expect(calls, contains('POST /api/v1/appointments/a1/time-candidates {"time":"2026-12-05T01:00:00.000Z"}'));
+    expect(calls, contains('POST /api/v1/appointments/a1/confirm/time {"candidateId":"new-time"}'));
+    expect(repo.findById('a1')!.confirmedTime, DateTime.utc(2026, 12, 5, 1).toLocal());
   });
 }

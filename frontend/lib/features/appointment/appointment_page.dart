@@ -255,7 +255,7 @@ class _AppointmentPageState extends State<AppointmentPage> {
     switch (method) {
       case DecideMethod.direct:
         final time = await showDecideTimeSheet(context);
-        if (time != null) await repo.decideTime(a.id, time);
+        if (time != null) await _decide(() => repo.decideTime(a.id, time));
       case DecideMethod.vote:
         final draft = await openTimeVotePage(context, initialDuration: a.timeVoteDuration);
         if (draft != null) await repo.startTimeVote(a.id, times: draft.times, settings: draft.settings, duration: draft.duration);
@@ -278,7 +278,7 @@ class _AppointmentPageState extends State<AppointmentPage> {
     switch (method) {
       case DecideMethod.direct:
         final place = await showDecidePlaceSheet(context);
-        if (place != null) await repo.decidePlace(a.id, place);
+        if (place != null) await _decide(() => repo.decidePlace(a.id, place));
       case DecideMethod.vote:
         final draft = await openPlaceVotePage(context, initialDuration: a.placeVoteDuration);
         if (draft != null) await repo.startPlaceVote(a.id, places: draft.places, settings: draft.settings, duration: draft.duration);
@@ -312,13 +312,8 @@ class _AppointmentPageState extends State<AppointmentPage> {
       context,
       options: [for (final o in a.timeOptions) option(o.value, o.voteCount)],
       participantCount: a.participants.length,
-      directLabel: '다른 시간 직접 정하기',
-      onDirect: (ctx) async {
-        final t = await showDecideTimeSheet(ctx, initial: a.time);
-        return t == null ? null : option(t);
-      },
     );
-    if (time != null) await repo.decideTime(a.id, time);
+    if (time != null) await _decide(() => repo.decideTime(a.id, time));
   }
 
   Future<void> _confirmPlace(Appointment a) async {
@@ -329,14 +324,18 @@ class _AppointmentPageState extends State<AppointmentPage> {
       context,
       options: [for (final o in a.placeOptions) option(o.value, o.voteCount)],
       participantCount: a.participants.length,
-      directLabel: '다른 장소 직접 정하기',
-      same: (x, y) => x.name == y.name,
-      onDirect: (ctx) async {
-        final p = await showDecidePlaceSheet(ctx);
-        return p == null ? null : option(p);
-      },
     );
-    if (place != null) await repo.decidePlace(a.id, place);
+    if (place != null) await _decide(() => repo.decidePlace(a.id, place));
+  }
+
+  /// 시간·장소를 확정한다. 서버가 거절하면(이미 지난 시간 등) 안내를 띄운다.
+  Future<void> _decide(Future<void> Function() run) async {
+    try {
+      await run();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('확정하지 못했어요. 잠시 후 다시 시도해 주세요')));
+    }
   }
 
   /// 투표 종료하기(약속장만). 확인을 받고 "확정대기 중"으로 넘긴다.

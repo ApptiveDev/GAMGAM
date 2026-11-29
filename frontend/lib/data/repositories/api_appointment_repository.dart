@@ -55,6 +55,47 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
     _applyVotes(appointmentId, await client.post('/api/v1/appointments/$appointmentId/polls/PLACE/close') as Map<String, dynamic>);
   }
 
+  @override
+  Future<void> decideTime(String appointmentId, DateTime time) async {
+    if (!isServerAppointment(appointmentId)) return super.decideTime(appointmentId, time);
+    final existing = findById(appointmentId)?.timeOptions.where((o) => o.value == time).firstOrNull;
+    final id = existing?.id ??
+        await _addCandidate(appointmentId, 'time-candidates', {'time': time.toUtc().toIso8601String()}, 'timeOptions');
+    _applyConfirmed(appointmentId, await client.post('/api/v1/appointments/$appointmentId/confirm/time', {'candidateId': id}) as Map<String, dynamic>);
+  }
+
+  @override
+  Future<void> decidePlace(String appointmentId, Place place) async {
+    if (!isServerAppointment(appointmentId)) return super.decidePlace(appointmentId, place);
+    final existing = findById(appointmentId)?.placeOptions.where((o) => _samePlace(o.value, place)).firstOrNull;
+    final id = existing?.id ?? await _addCandidate(appointmentId, 'place-candidates', _placeJson(place), 'placeOptions');
+    _applyConfirmed(appointmentId, await client.post('/api/v1/appointments/$appointmentId/confirm/place', {'candidateId': id}) as Map<String, dynamic>);
+  }
+
+  /// 서버 중복 기준과 같게 이름과 좌표가 모두 같아야 같은 장소다. "스타벅스" 여러 지점을 가린다.
+  bool _samePlace(Place a, Place b) =>
+      a.name == b.name && a.location?.latitude == b.location?.latitude && a.location?.longitude == b.location?.longitude;
+
+  /// 후보를 추가하고 새로 생긴 후보 id를 돌려준다. 응답은 후보 전체 목록이라 추가 전과 비교해 찾는다.
+  Future<String> _addCandidate(String appointmentId, String path, Map<String, dynamic> body, String optionsKey) async {
+    final a = findById(appointmentId)!;
+    final before = {...a.timeOptions.map((o) => o.id), ...a.placeOptions.map((o) => o.id)};
+    final json = await client.post('/api/v1/appointments/$appointmentId/$path', body) as Map<String, dynamic>;
+    _applyVotes(appointmentId, json);
+    return (json[optionsKey] as List<dynamic>)
+        .map((o) => (o as Map<String, dynamic>)['candidateId'] as String)
+        .firstWhere((id) => !before.contains(id));
+  }
+
+  /// 확정 응답(`AppointmentResponse`)에서 확정된 시간·장소와 약속 상태만 반영한다.
+  void _applyConfirmed(String appointmentId, Map<String, dynamic> json) {
+    final server = _fromJson(json);
+    updateFromServer(
+      appointmentId,
+      (a) => a.copyWith(status: server.status, confirmedTime: server.confirmedTime, confirmedPlace: server.confirmedPlace),
+    );
+  }
+
   /// 투표 현황 응답(`AppointmentVotingResponse`)을 약속에 반영한다. 조회·종료 API가 같은 모양으로 돌려준다.
   void _applyVotes(String appointmentId, Map<String, dynamic> json) {
     final timePoll = json['timePoll'] as Map<String, dynamic>?;

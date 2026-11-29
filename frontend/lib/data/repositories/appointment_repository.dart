@@ -62,8 +62,9 @@ abstract class AppointmentRepository extends ChangeNotifier {
 
   Future<void> addTimeOption(String appointmentId, DateTime time);
 
-  /// 시간 "바로 정하기" — 약속장이 투표 없이 시간을 확정한다.
-  /// 서버에서는 확정 API에 시간 값을 넘기면 후보로 추가한 뒤 바로 확정한다(요청 1번).
+  /// 시간 확정(약속장만). 서버 확정 API는 후보 id만 받는다.
+  /// - 확정하기 페이지: 투표가 마감돼 후보를 더할 수 없으므로 기존 후보만 고른다 → 그 id로 확정.
+  /// - "바로 정하기": 투표를 열지 않아 후보가 없다 → 후보로 추가해 받은 id로 확정.
   Future<void> decideTime(String appointmentId, DateTime time);
 
   /// 시간 "투표로 정하기" — 후보와 투표 설정을 한 번에 올려 투표를 연다.
@@ -83,7 +84,10 @@ abstract class AppointmentRepository extends ChangeNotifier {
     required VoteDuration duration,
   });
 
-  /// 장소 "바로 정하기" — 약속장이 투표 없이 장소를 확정한다.
+  /// 장소 확정(약속장만). 서버 확정 API는 후보 id만 받는다.
+  /// - 확정하기 페이지: 투표가 마감돼 후보를 더할 수 없으므로 기존 후보만 고른다 → 그 id로 확정.
+  /// - "바로 정하기": 투표를 열지 않아 후보가 없다 → 후보로 추가해 받은 id로 확정.
+  /// 이름이 같아도 좌표가 다르면 다른 후보다(서버 중복 기준과 같다).
   Future<void> decidePlace(String appointmentId, Place place);
 
   /// 투표 종료하기(약속장만) — 더 받지 않고 "확정대기 중"이 된다.
