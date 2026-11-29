@@ -8,19 +8,23 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
-  /// 로그인, 약속 목록, 투표 현황만 있는 가짜 서버. 로그인한 나는 u-me다.
-  ApiClient fakeServer(List<Map<String, dynamic>> appointments, {Map<String, dynamic>? votes}) {
+  /// 로그인, 약속 목록, 투표 현황·종료만 있는 가짜 서버. 로그인한 나는 u-me다.
+  /// 받은 요청은 [calls]에 "POST /api/v1/..." 꼴로 남는다.
+  ApiClient fakeServer(List<Map<String, dynamic>> appointments, {Map<String, dynamic>? votes, List<String>? calls}) {
     http.Response ok(Object? data) =>
         http.Response.bytes(utf8.encode(jsonEncode({'success': true, 'data': data})), 200, headers: {'content-type': 'application/json'});
     return ApiClient(
-      client: MockClient((request) async => switch (request.url.path) {
-            '/api/v1/auth/login' => ok({
-                'accessToken': 'token',
-                'user': {'id': 'u-me', 'name': '예은'},
-              }),
-            final path when path.endsWith('/votes') => ok(votes),
-            _ => ok(appointments),
-          }),
+      client: MockClient((request) async {
+        calls?.add('${request.method} ${request.url.path}');
+        return switch (request.url.path) {
+          '/api/v1/auth/login' => ok({
+              'accessToken': 'token',
+              'user': {'id': 'u-me', 'name': '예은'},
+            }),
+          final path when path.endsWith('/votes') || path.endsWith('/close') => ok(votes),
+          _ => ok(appointments),
+        };
+      }),
     );
   }
 
@@ -169,5 +173,36 @@ void main() {
     expect(a.timeVoteDuration, VoteDuration.hour1);
     expect(a.awaitsTimeConfirm, isTrue);
     expect(a.placeVoteClosed, isFalse);
+  });
+
+  test('서버 약속의 투표 종료는 종료 API를 부르고 확정대기가 된다', () async {
+    final calls = <String>[];
+    final client = fakeServer(
+      [
+        {
+          'id': 'a1',
+          'name': '토요일 등산',
+          'template': 'PLACE_ONLY',
+          'status': 'COORDINATING',
+          'hostId': 'u-me',
+        },
+      ],
+      votes: {
+        'status': 'COORDINATING',
+        'timeOptions': <Object>[],
+        'placeOptions': [
+          {'candidateId': 'p1', 'place': {'name': '성수다락'}, 'voteCount': 1, 'voterIds': ['u-2'], 'votedByMe': false},
+        ],
+        'placePoll': {'multipleSelection': false, 'anonymous': false, 'allowAddingOptions': true, 'state': 'CLOSED'},
+      },
+      calls: calls,
+    );
+    await client.login('a@gamgam.dev', 'password1');
+    final repo = ApiAppointmentRepository(client: client);
+    await repo.load();
+    await repo.closePlaceVote('a1');
+
+    expect(calls, contains('POST /api/v1/appointments/a1/polls/PLACE/close'));
+    expect(repo.findById('a1')!.awaitsPlaceConfirm, isTrue);
   });
 }

@@ -37,35 +37,51 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
   Future<void> refreshVotes(String appointmentId) async {
     if (!isServerAppointment(appointmentId)) return;
     try {
-      final json = await client.get('/api/v1/appointments/$appointmentId/votes') as Map<String, dynamic>;
-      final timePoll = json['timePoll'] as Map<String, dynamic>?;
-      final placePoll = json['placePoll'] as Map<String, dynamic>?;
-      final timeOptions = (json['timeOptions'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
-      final placeOptions = (json['placeOptions'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
-      updateFromServer(
-        appointmentId,
-        (a) => a.copyWith(
-          status: _status(json['status'] as String),
-          timeOptions: [
-            for (final o in timeOptions)
-              TimeOption(id: o['candidateId'] as String, value: DateTime.parse(o['time'] as String).toLocal(), voterIds: _userIds(o['voterIds'])),
-          ],
-          placeOptions: [
-            for (final o in placeOptions)
-              PlaceOption(id: o['candidateId'] as String, value: _place(o['place'] as Map<String, dynamic>), voterIds: _userIds(o['voterIds'])),
-          ],
-          timeVoteSettings: timePoll == null ? null : _settings(timePoll),
-          placeVoteSettings: placePoll == null ? null : _settings(placePoll),
-          // 종료됐지만 아직 확정 전(CLOSED)이면 "확정대기 중"으로 보여준다.
-          timeVoteClosed: timePoll == null ? null : timePoll['state'] == 'CLOSED',
-          placeVoteClosed: placePoll == null ? null : placePoll['state'] == 'CLOSED',
-          timeVoteDuration: timePoll == null ? null : _duration(timePoll),
-          placeVoteDuration: placePoll == null ? null : _duration(placePoll),
-        ),
-      );
+      _applyVotes(appointmentId, await client.get('/api/v1/appointments/$appointmentId/votes') as Map<String, dynamic>);
     } catch (_) {
       // 받아오지 못하면 목록에서 읽어 둔 값을 그대로 보여준다.
     }
+  }
+
+  @override
+  Future<void> closeTimeVote(String appointmentId) async {
+    if (!isServerAppointment(appointmentId)) return super.closeTimeVote(appointmentId);
+    _applyVotes(appointmentId, await client.post('/api/v1/appointments/$appointmentId/polls/TIME/close') as Map<String, dynamic>);
+  }
+
+  @override
+  Future<void> closePlaceVote(String appointmentId) async {
+    if (!isServerAppointment(appointmentId)) return super.closePlaceVote(appointmentId);
+    _applyVotes(appointmentId, await client.post('/api/v1/appointments/$appointmentId/polls/PLACE/close') as Map<String, dynamic>);
+  }
+
+  /// 투표 현황 응답(`AppointmentVotingResponse`)을 약속에 반영한다. 조회·종료 API가 같은 모양으로 돌려준다.
+  void _applyVotes(String appointmentId, Map<String, dynamic> json) {
+    final timePoll = json['timePoll'] as Map<String, dynamic>?;
+    final placePoll = json['placePoll'] as Map<String, dynamic>?;
+    final timeOptions = (json['timeOptions'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+    final placeOptions = (json['placeOptions'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+    updateFromServer(
+      appointmentId,
+      (a) => a.copyWith(
+        status: _status(json['status'] as String),
+        timeOptions: [
+          for (final o in timeOptions)
+            TimeOption(id: o['candidateId'] as String, value: DateTime.parse(o['time'] as String).toLocal(), voterIds: _userIds(o['voterIds'])),
+        ],
+        placeOptions: [
+          for (final o in placeOptions)
+            PlaceOption(id: o['candidateId'] as String, value: _place(o['place'] as Map<String, dynamic>), voterIds: _userIds(o['voterIds'])),
+        ],
+        timeVoteSettings: timePoll == null ? null : _settings(timePoll),
+        placeVoteSettings: placePoll == null ? null : _settings(placePoll),
+        // 종료됐지만 아직 확정 전(CLOSED)이면 "확정대기 중"으로 보여준다.
+        timeVoteClosed: timePoll == null ? null : timePoll['state'] == 'CLOSED',
+        placeVoteClosed: placePoll == null ? null : placePoll['state'] == 'CLOSED',
+        timeVoteDuration: timePoll == null ? null : _duration(timePoll),
+        placeVoteDuration: placePoll == null ? null : _duration(placePoll),
+      ),
+    );
   }
 
   @override

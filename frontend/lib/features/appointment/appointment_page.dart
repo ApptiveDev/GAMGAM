@@ -343,10 +343,15 @@ class _AppointmentPageState extends State<AppointmentPage> {
   Future<void> _close(Appointment a, {required bool time}) async {
     final repo = context.read<AppointmentRepository>();
     if (!await confirmCloseVote(context)) return;
-    if (time) {
-      await repo.closeTimeVote(a.id);
-    } else {
-      await repo.closePlaceVote(a.id);
+    try {
+      if (time) {
+        await repo.closeTimeVote(a.id);
+      } else {
+        await repo.closePlaceVote(a.id);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('투표를 종료하지 못했어요. 잠시 후 다시 시도해 주세요')));
     }
   }
 }
