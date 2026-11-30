@@ -8,12 +8,13 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
-  /// 로그인, 약속 목록, 투표 현황·종료·후보 추가, 확정만 있는 가짜 서버. 로그인한 나는 u-me다.
+  /// 로그인, 약속 목록, 투표 현황·종료·후보 추가, 확정, 날씨만 있는 가짜 서버. 로그인한 나는 u-me다.
   /// 받은 요청은 [calls]에 "POST /api/v1/... {본문}" 꼴로 남는다. 확정은 [confirmed]를 돌려준다.
   ApiClient fakeServer(
     List<Map<String, dynamic>> appointments, {
     Map<String, dynamic>? votes,
     Map<String, dynamic>? confirmed,
+    Map<String, dynamic>? weather,
     List<String>? calls,
   }) {
     http.Response ok(Object? data) =>
@@ -27,6 +28,9 @@ void main() {
               'user': {'id': 'u-me', 'name': '예은'},
             }),
           final path when path.contains('/confirm/') => ok(confirmed),
+          // 날씨를 주지 않으면 서버 날씨 기능이 꺼진 것처럼 503을 돌려준다.
+          final path when path.endsWith('/weather') =>
+            weather == null ? http.Response(jsonEncode({'success': false, 'code': 'PROVIDER_UNAVAILABLE'}), 503) : ok(weather),
           final path when path.endsWith('/votes') || path.endsWith('/close') || path.endsWith('-candidates') => ok(votes),
           _ => ok(appointments),
         };
@@ -284,5 +288,29 @@ void main() {
     expect(calls, contains('POST /api/v1/appointments/a1/time-candidates {"time":"2026-12-05T01:00:00.000Z"}'));
     expect(calls, contains('POST /api/v1/appointments/a1/confirm/time {"candidateId":"new-time"}'));
     expect(repo.findById('a1')!.confirmedTime, DateTime.utc(2026, 12, 5, 1).toLocal());
+  });
+
+  group('확정 장소 날씨', () {
+    final appointment = {'id': 'a1', 'name': '토요일 등산', 'template': 'ALL', 'status': 'CONFIRMED', 'hostId': 'u-me'};
+
+    test('서버가 준 기온과 날씨 코드를 읽는다', () async {
+      final client = fakeServer([appointment], weather: {'temperatureCelsius': 3.6, 'weatherCode': 71});
+      await client.login('a@gamgam.dev', 'password1');
+      final repo = ApiAppointmentRepository(client: client);
+      await repo.load();
+
+      final weather = await repo.weatherOf('a1');
+      expect(weather?.temperature, 3.6);
+      expect(weather?.code, 71);
+    });
+
+    test('서버 날씨 기능이 꺼져 있으면 null', () async {
+      final client = fakeServer([appointment]);
+      await client.login('a@gamgam.dev', 'password1');
+      final repo = ApiAppointmentRepository(client: client);
+      await repo.load();
+
+      expect(await repo.weatherOf('a1'), isNull);
+    });
   });
 }

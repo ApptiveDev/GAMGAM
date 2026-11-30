@@ -253,6 +253,10 @@ class MockAppointmentRepository extends AppointmentRepository {
   @override
   Future<void> refreshVotes(String appointmentId) async {}
 
+  /// 목업은 디자인 시안과 같은 흐림 28°C.
+  @override
+  Future<({double temperature, int code})?> weatherOf(String appointmentId) async => (temperature: 28.0, code: 3);
+
   @override
   Future<void> confirm(String appointmentId) async {
     await Future.delayed(_latency);

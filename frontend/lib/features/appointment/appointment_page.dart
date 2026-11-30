@@ -98,7 +98,7 @@ class _AppointmentPageState extends State<AppointmentPage> {
   List<Widget> _sections(Appointment a) => [
         DetailSection(title: '시간', child: a.isVotingTime ? _timeVote(a) : _TimeCard(time: a.time)),
         const SizedBox(height: 26),
-        DetailSection(title: '장소', child: a.isVotingPlace ? _placeVote(a) : _PlaceCard(place: a.place)),
+        DetailSection(title: '장소', child: a.isVotingPlace ? _placeVote(a) : _PlaceCard(appointmentId: a.id, place: a.place)),
         if (a.isVotingPlace) ...[
           const SizedBox(height: 36),
           _recommendations(a),
@@ -115,7 +115,7 @@ class _AppointmentPageState extends State<AppointmentPage> {
         child: Column(children: [
           DetailSection(title: '시간', titlePadding: 5, child: _TimeCard(time: a.time, countdown: true)),
           const SizedBox(height: 26),
-          DetailSection(title: '장소', titlePadding: 5, child: _PlaceCard(place: a.place)),
+          DetailSection(title: '장소', titlePadding: 5, child: _PlaceCard(appointmentId: a.id, place: a.place)),
         ]),
       ),
       const SizedBox(height: 32),
@@ -467,15 +467,33 @@ class _TimeCard extends StatelessWidget {
   }
 }
 
-/// 정해진 장소 + 날씨. 날씨는 아직 목업 고정값.
-class _PlaceCard extends StatelessWidget {
-  const _PlaceCard({required this.place});
+/// 정해진 장소 + 현재 날씨. 날씨를 받아오지 못하면 날씨 칸을 숨긴다.
+class _PlaceCard extends StatefulWidget {
+  const _PlaceCard({required this.appointmentId, required this.place});
 
+  final String appointmentId;
   final Place? place;
 
   @override
+  State<_PlaceCard> createState() => _PlaceCardState();
+}
+
+class _PlaceCardState extends State<_PlaceCard> {
+  late var _weather = _load();
+
+  /// 다시 그릴 때마다 부르지 않도록, 장소가 바뀔 때만 새로 받아온다.
+  @override
+  void didUpdateWidget(_PlaceCard old) {
+    super.didUpdateWidget(old);
+    if (old.place?.name != widget.place?.name) _weather = _load();
+  }
+
+  Future<({double temperature, int code})?> _load() async =>
+      widget.place == null ? null : context.read<AppointmentRepository>().weatherOf(widget.appointmentId);
+
+  @override
   Widget build(BuildContext context) {
-    final p = place;
+    final p = widget.place;
     return InfoCard(
       child: Row(children: [
         Expanded(
@@ -495,16 +513,45 @@ class _PlaceCard extends StatelessWidget {
             ],
           ]),
         ),
-        if (p != null) ...[
-          const SizedBox(width: 32),
-          Column(children: [
-            const GamIcon('ic_cloud', size: 22),
-            const SizedBox(height: 3),
-            Text('28°C', style: GamText.regular12.copyWith(color: GamColors.text800)),
-          ]),
-        ],
+        if (p != null)
+          FutureBuilder(
+            future: _weather,
+            builder: (context, snapshot) {
+              final weather = snapshot.data;
+              if (weather == null) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(left: 32),
+                child: Column(children: [
+                  _WeatherIcon(weather.code),
+                  const SizedBox(height: 3),
+                  Text('${weather.temperature.round()}°C', style: GamText.regular12.copyWith(color: GamColors.text800)),
+                ]),
+              );
+            },
+          ),
       ]),
     );
+  }
+}
+
+/// WMO 날씨 코드별 아이콘. 흐림은 Figma 아이콘, 나머지는 디자인 아이콘이 없어 Flutter 기본 아이콘을 쓴다.
+class _WeatherIcon extends StatelessWidget {
+  const _WeatherIcon(this.code);
+
+  final int code;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = switch (code) {
+      0 => Icons.wb_sunny_outlined,
+      >= 1 && <= 3 => null,
+      45 || 48 => Icons.foggy,
+      >= 51 && <= 67 || >= 80 && <= 82 => Icons.umbrella_outlined,
+      >= 71 && <= 77 || 85 || 86 => Icons.ac_unit,
+      >= 95 => Icons.thunderstorm_outlined,
+      _ => null,
+    };
+    return icon == null ? const GamIcon('ic_cloud', size: 22) : Icon(icon, size: 22, color: GamColors.text800);
   }
 }
 

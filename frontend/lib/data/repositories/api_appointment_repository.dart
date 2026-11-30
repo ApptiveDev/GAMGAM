@@ -44,6 +44,18 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
   }
 
   @override
+  Future<({double temperature, int code})?> weatherOf(String appointmentId) async {
+    if (!isServerAppointment(appointmentId)) return super.weatherOf(appointmentId);
+    try {
+      final json = await client.get('/api/v1/appointments/$appointmentId/weather') as Map<String, dynamic>;
+      return (temperature: (json['temperatureCelsius'] as num).toDouble(), code: json['weatherCode'] as int);
+    } catch (_) {
+      // 서버 날씨 기능이 꺼져 있거나(503) 장소에 좌표가 없으면(400) 날씨를 보여주지 않는다.
+      return null;
+    }
+  }
+
+  @override
   Future<void> closeTimeVote(String appointmentId) async {
     if (!isServerAppointment(appointmentId)) return super.closeTimeVote(appointmentId);
     _applyVotes(appointmentId, await client.post('/api/v1/appointments/$appointmentId/polls/TIME/close') as Map<String, dynamic>);

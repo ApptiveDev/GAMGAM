@@ -32,6 +32,10 @@ abstract class AppointmentRepository extends ChangeNotifier {
   /// 약속 상세를 열 때 투표 현황(후보·득표·투표 설정·마감 상태)을 다시 받아온다.
   Future<void> refreshVotes(String appointmentId);
 
+  /// 확정 장소의 현재 날씨. 기온은 섭씨, code는 WMO 날씨 코드. 약속 시각의 예보가 아니다.
+  /// 장소에 좌표가 없거나 날씨를 받아오지 못하면 null.
+  Future<({double temperature, int code})?> weatherOf(String appointmentId);
+
   /// 초대 링크 (카카오톡 공유, 복사용).
   String inviteLink(Appointment appointment);
 
