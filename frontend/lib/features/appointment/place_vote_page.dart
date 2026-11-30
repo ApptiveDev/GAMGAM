@@ -301,9 +301,13 @@ class _CandidateRowState extends State<_CandidateRow> {
               ),
             ),
             const SizedBox(width: 8),
-            GestureDetector(
-              onTap: _fromMap,
-              child: Text('지도', style: _medium(13, editing ? GamColors.text900 : GamColors.text400)),
+            // 글자 칸 밖을 누르면 그 순간 포커스가 빠져 빈 줄이 지워지므로, "지도"는 글자 칸과 같은 영역으로 묶는다.
+            // 칩만 보일 때(이미 고른 장소)는 디자인처럼 회색으로 꺼 둔다. 바꾸려면 칩을 눌러 고치기 시작한다.
+            TextFieldTapRegion(
+              child: GestureDetector(
+                onTap: editing ? _fromMap : null,
+                child: Text('지도', style: _medium(13, editing ? GamColors.text900 : GamColors.text400)),
+              ),
             ),
           ]),
         ),

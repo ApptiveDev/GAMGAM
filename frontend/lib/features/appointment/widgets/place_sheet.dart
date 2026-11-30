@@ -89,7 +89,7 @@ class _DecidePlaceSheetState extends State<_DecidePlaceSheet> {
 
   /// "지도": 지도에서 고른 장소를 위 칸에 넣는다.
   Future<void> _fromMap() async {
-    final place = await openPlaceMapPage(context, initial: _picked);
+    final place = await openPlaceMapPage(context);
     if (place == null || !mounted) return;
     setState(() {
       _picked = place;
@@ -177,8 +177,9 @@ class _DecidePlaceSheetState extends State<_DecidePlaceSheet> {
                   ),
           ),
           const SizedBox(width: 12),
+          // 장소를 고른 뒤에는 디자인처럼 회색으로 꺼 둔다. 다시 고르려면 칩을 눌러 선택을 푼다.
           GestureDetector(
-            onTap: _fromMap,
+            onTap: _picked == null ? _fromMap : null,
             child: Text('지도', style: _medium(13, _picked == null ? GamColors.text900 : GamColors.text400)),
           ),
         ]),
