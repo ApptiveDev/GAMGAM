@@ -28,15 +28,32 @@ class InfoCard extends StatelessWidget {
 
 /// "시간", "장소" 같은 섹션 제목 + 카드.
 class DetailSection extends StatelessWidget {
-  const DetailSection({super.key, required this.title, required this.child, this.titlePadding = 10});
+  const DetailSection({super.key, required this.title, required this.child, this.titlePadding = 10, this.subtitle, this.trailing});
 
   final String title;
   final Widget child;
   final double titlePadding;
 
+  /// 제목 아래 한 줄(투표 중이면 "방금 전 · 30분 후 종료"). Figma: 제목과 간격 3.
+  final Widget? subtitle;
+
+  /// 제목 오른쪽 끝(약속장의 ··· 메뉴 등).
+  final Widget? trailing;
+
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(padding: EdgeInsets.symmetric(horizontal: titlePadding), child: Text(title, style: GamText.section16)),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: titlePadding),
+          child: Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title, style: GamText.section16),
+                if (subtitle != null) ...[const SizedBox(height: 3), subtitle!],
+              ]),
+            ),
+            if (trailing != null) trailing!,
+          ]),
+        ),
         const SizedBox(height: 16),
         child,
       ]);

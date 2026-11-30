@@ -33,6 +33,10 @@ class Appointment {
     this.placeVoteClosed = false,
     this.timeVoteDuration = VoteDuration.min30,
     this.placeVoteDuration = VoteDuration.min30,
+    this.timeVoteStartedAt,
+    this.timeVoteEndsAt,
+    this.placeVoteStartedAt,
+    this.placeVoteEndsAt,
   });
 
   final String id;
@@ -80,6 +84,12 @@ class Appointment {
   /// 투표 진행 시간. 시간·장소 투표가 따로 정한다(백엔드 `PUT /polls/{type}`·디자인과 같음).
   final VoteDuration timeVoteDuration;
   final VoteDuration placeVoteDuration;
+
+  /// 투표를 연(설정을 저장한) 시각과 마감 시각. 섹션 제목 아래 "방금 전 · 30분 후 종료"에 쓴다. 설정 전이면 null.
+  final DateTime? timeVoteStartedAt;
+  final DateTime? timeVoteEndsAt;
+  final DateTime? placeVoteStartedAt;
+  final DateTime? placeVoteEndsAt;
 
   bool get isCoordinating => status == AppointmentStatus.coordinating;
   bool get isConfirmed => status == AppointmentStatus.confirmed;
@@ -154,6 +164,10 @@ class Appointment {
     bool? placeVoteClosed,
     VoteDuration? timeVoteDuration,
     VoteDuration? placeVoteDuration,
+    DateTime? timeVoteStartedAt,
+    DateTime? timeVoteEndsAt,
+    DateTime? placeVoteStartedAt,
+    DateTime? placeVoteEndsAt,
   }) =>
       Appointment(
         id: id,
@@ -180,5 +194,9 @@ class Appointment {
         placeVoteClosed: placeVoteClosed ?? this.placeVoteClosed,
         timeVoteDuration: timeVoteDuration ?? this.timeVoteDuration,
         placeVoteDuration: placeVoteDuration ?? this.placeVoteDuration,
+        timeVoteStartedAt: timeVoteStartedAt ?? this.timeVoteStartedAt,
+        timeVoteEndsAt: timeVoteEndsAt ?? this.timeVoteEndsAt,
+        placeVoteStartedAt: placeVoteStartedAt ?? this.placeVoteStartedAt,
+        placeVoteEndsAt: placeVoteEndsAt ?? this.placeVoteEndsAt,
       );
 }

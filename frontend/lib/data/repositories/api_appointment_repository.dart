@@ -84,6 +84,71 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
     _applyConfirmed(appointmentId, await client.post('/api/v1/appointments/$appointmentId/confirm/place', {'candidateId': id}) as Map<String, dynamic>);
   }
 
+  @override
+  Future<bool> editTimeVote(
+    String appointmentId, {
+    required List<DateTime> times,
+    required VoteSettings settings,
+    required VoteDuration duration,
+  }) async {
+    if (!isServerAppointment(appointmentId)) {
+      return super.editTimeVote(appointmentId, times: times, settings: settings, duration: duration);
+    }
+    final a = findById(appointmentId)!;
+    final path = '/api/v1/appointments/$appointmentId/time-candidates';
+    // 시간을 고친 후보는 "옛 후보 삭제 + 새 후보 추가"가 된다. 서버도 고친 후보의 표는 취소하므로 결과가 같다.
+    for (final o in a.timeOptions.where((o) => !times.contains(o.value))) {
+      await client.delete('$path/${o.id}');
+    }
+    for (final t in times.where((t) => !a.timeOptions.any((o) => o.value == t))) {
+      await client.post(path, {'time': t.toUtc().toIso8601String()});
+    }
+    final saved = await _savePoll(appointmentId, 'TIME', changed: !a.timeVoteSettings.sameAs(settings) || a.timeVoteDuration != duration, settings, duration);
+    await refreshVotes(appointmentId);
+    return saved;
+  }
+
+  @override
+  Future<bool> editPlaceVote(
+    String appointmentId, {
+    required List<Place> places,
+    required VoteSettings settings,
+    required VoteDuration duration,
+  }) async {
+    if (!isServerAppointment(appointmentId)) {
+      return super.editPlaceVote(appointmentId, places: places, settings: settings, duration: duration);
+    }
+    final a = findById(appointmentId)!;
+    final path = '/api/v1/appointments/$appointmentId/place-candidates';
+    for (final o in a.placeOptions.where((o) => !places.any((p) => _samePlace(p, o.value)))) {
+      await client.delete('$path/${o.id}');
+    }
+    for (final p in places.where((p) => !a.placeOptions.any((o) => _samePlace(p, o.value)))) {
+      await client.post(path, _placeJson(p));
+    }
+    final saved = await _savePoll(appointmentId, 'PLACE', changed: !a.placeVoteSettings.sameAs(settings) || a.placeVoteDuration != duration, settings, duration);
+    await refreshVotes(appointmentId);
+    return saved;
+  }
+
+  /// 투표 설정이 바뀌었으면 저장한다. 서버는 저장한 때부터 진행 시간을 다시 센다.
+  /// 이미 표가 있으면 서버가 409로 거절해서 false.
+  Future<bool> _savePoll(String appointmentId, String type, VoteSettings settings, VoteDuration duration, {required bool changed}) async {
+    if (!changed) return true;
+    try {
+      await client.put('/api/v1/appointments/$appointmentId/polls/$type', {
+        'multipleSelection': settings.multiple,
+        'anonymous': settings.anonymous,
+        'allowAddingOptions': settings.allowAdd,
+        'durationMinutes': duration.duration.inMinutes,
+      });
+      return true;
+    } on ApiException catch (e) {
+      if (e.statusCode == 409) return false;
+      rethrow;
+    }
+  }
+
   /// 서버 중복 기준과 같게 이름과 좌표가 모두 같아야 같은 장소다. "스타벅스" 여러 지점을 가린다.
   bool _samePlace(Place a, Place b) =>
       a.name == b.name && a.location?.latitude == b.location?.latitude && a.location?.longitude == b.location?.longitude;
@@ -133,9 +198,15 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
         placeVoteClosed: placePoll == null ? null : placePoll['state'] == 'CLOSED',
         timeVoteDuration: timePoll == null ? null : _duration(timePoll),
         placeVoteDuration: placePoll == null ? null : _duration(placePoll),
+        timeVoteStartedAt: _instant(timePoll?['startedAt']),
+        timeVoteEndsAt: _instant(timePoll?['endsAt']),
+        placeVoteStartedAt: _instant(placePoll?['startedAt']),
+        placeVoteEndsAt: _instant(placePoll?['endsAt']),
       ),
     );
   }
+
+  DateTime? _instant(Object? json) => json == null ? null : DateTime.parse(json as String).toLocal();
 
   @override
   Future<Appointment> create({

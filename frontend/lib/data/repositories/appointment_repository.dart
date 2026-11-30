@@ -94,6 +94,22 @@ abstract class AppointmentRepository extends ChangeNotifier {
   /// 이름이 같아도 좌표가 다르면 다른 후보다(서버 중복 기준과 같다).
   Future<void> decidePlace(String appointmentId, Place place);
 
+  /// 시간·장소 투표 수정하기(약속장만, 마감 전). 고친 뒤의 후보 목록과 설정을 통째로 받는다.
+  /// 전과 같은 후보는 표를 그대로 두고, 없어진 후보는 지우고, 새 후보는 더한다.
+  /// 투표 설정은 이미 표가 있으면 바꿀 수 없다(서버 409). 그때는 후보만 고치고 false를 돌려준다.
+  Future<bool> editTimeVote(
+    String appointmentId, {
+    required List<DateTime> times,
+    required VoteSettings settings,
+    required VoteDuration duration,
+  });
+  Future<bool> editPlaceVote(
+    String appointmentId, {
+    required List<Place> places,
+    required VoteSettings settings,
+    required VoteDuration duration,
+  });
+
   /// 투표 종료하기(약속장만) — 더 받지 않고 "확정대기 중"이 된다.
   /// 확정은 약속장이 확정하기 페이지에서 고른 값으로 [decideTime]·[decidePlace]를 불러 한다.
   /// 시간·장소가 모두 정해지면 약속이 확정된다.

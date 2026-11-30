@@ -68,6 +68,7 @@ class ApiClient {
   Future<dynamic> get(String path) => _send('GET', path);
   Future<dynamic> post(String path, [Object? body]) => _send('POST', path, body);
   Future<dynamic> put(String path, [Object? body]) => _send('PUT', path, body);
+  Future<dynamic> delete(String path) => _send('DELETE', path);
 
   Future<ApiUser> login(String email, String password) async {
     final data = await _request('POST', '/api/v1/auth/login', {'email': email, 'password': password});

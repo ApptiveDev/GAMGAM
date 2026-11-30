@@ -13,6 +13,9 @@ class VoteSettings {
   /// 선택항목 추가 허용: 참여자도 후보를 더할 수 있다.
   final bool allowAdd;
 
+  /// 세 설정이 모두 같은지. 약속 수정에서 설정을 바꿨는지 볼 때 쓴다.
+  bool sameAs(VoteSettings other) => multiple == other.multiple && anonymous == other.anonymous && allowAdd == other.allowAdd;
+
   VoteSettings copyWith({bool? multiple, bool? anonymous, bool? allowAdd}) => VoteSettings(
         multiple: multiple ?? this.multiple,
         anonymous: anonymous ?? this.anonymous,

@@ -8,13 +8,15 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
-  /// 로그인, 약속 목록, 투표 현황·종료·후보 추가, 확정, 날씨만 있는 가짜 서버. 로그인한 나는 u-me다.
+  /// 로그인, 약속 목록, 투표 현황·종료·후보 추가·삭제·설정, 확정, 날씨만 있는 가짜 서버. 로그인한 나는 u-me다.
   /// 받은 요청은 [calls]에 "POST /api/v1/... {본문}" 꼴로 남는다. 확정은 [confirmed]를 돌려준다.
+  /// [pollHasVotes]면 투표 설정 저장을 이미 표가 있다며 409로 거절한다.
   ApiClient fakeServer(
     List<Map<String, dynamic>> appointments, {
     Map<String, dynamic>? votes,
     Map<String, dynamic>? confirmed,
     Map<String, dynamic>? weather,
+    bool pollHasVotes = false,
     List<String>? calls,
   }) {
     http.Response ok(Object? data) =>
@@ -28,6 +30,9 @@ void main() {
               'user': {'id': 'u-me', 'name': '예은'},
             }),
           final path when path.contains('/confirm/') => ok(confirmed),
+          final path when request.method == 'PUT' && path.contains('/polls/') =>
+            pollHasVotes ? http.Response(jsonEncode({'success': false, 'code': 'POLL_HAS_VOTES'}), 409) : ok(votes),
+          final path when request.method == 'DELETE' && path.contains('-candidates/') => ok(votes),
           // 날씨를 주지 않으면 서버 날씨 기능이 꺼진 것처럼 503을 돌려준다.
           final path when path.endsWith('/weather') =>
             weather == null ? http.Response(jsonEncode({'success': false, 'code': 'PROVIDER_UNAVAILABLE'}), 503) : ok(weather),
@@ -181,6 +186,9 @@ void main() {
     expect(a.timeVoteSettings.multiple, isTrue);
     expect(a.timeVoteSettings.allowAdd, isFalse);
     expect(a.timeVoteDuration, VoteDuration.hour1);
+    expect(a.timeVoteStartedAt, DateTime.utc(2026, 12, 1).toLocal());
+    expect(a.timeVoteEndsAt, DateTime.utc(2026, 12, 1, 1).toLocal());
+    expect(a.placeVoteStartedAt, isNull);
     expect(a.awaitsTimeConfirm, isTrue);
     expect(a.placeVoteClosed, isFalse);
   });
@@ -311,6 +319,59 @@ void main() {
       await repo.load();
 
       expect(await repo.weatherOf('a1'), isNull);
+    });
+  });
+
+  group('투표 수정하기', () {
+    // 12월 5일·6일 10시(KST) 두 후보가 있는 시간 투표.
+    final appointment = {
+      'id': 'a1',
+      'name': '토요일 등산',
+      'template': 'TIME_ONLY',
+      'status': 'COORDINATING',
+      'hostId': 'u-me',
+      'candidatesTime': [
+        {'candidateId': 'keep', 'time': '2026-12-05T10:00:00+09:00'},
+        {'candidateId': 'drop', 'time': '2026-12-06T10:00:00+09:00'},
+      ],
+    };
+    final keep = DateTime.utc(2026, 12, 5, 1).toLocal();
+    final added = DateTime.utc(2026, 12, 7, 1).toLocal();
+
+    test('없어진 후보는 지우고 새 후보만 추가하며, 설정이 같으면 설정은 저장하지 않는다', () async {
+      final calls = <String>[];
+      final client = fakeServer([appointment], calls: calls);
+      await client.login('a@gamgam.dev', 'password1');
+      final repo = ApiAppointmentRepository(client: client);
+      await repo.load();
+
+      final saved = await repo.editTimeVote('a1', times: [keep, added], settings: const VoteSettings(), duration: VoteDuration.min30);
+
+      expect(saved, isTrue);
+      final writes = calls.where((c) => !c.startsWith('GET') && !c.contains('/auth/')).toList();
+      expect(writes, [
+        'DELETE /api/v1/appointments/a1/time-candidates/drop',
+        'POST /api/v1/appointments/a1/time-candidates {"time":"2026-12-07T01:00:00.000Z"}',
+      ]);
+    });
+
+    test('설정을 바꿨는데 이미 표가 있으면 후보만 고치고 false', () async {
+      final calls = <String>[];
+      final client = fakeServer([appointment], pollHasVotes: true, calls: calls);
+      await client.login('a@gamgam.dev', 'password1');
+      final repo = ApiAppointmentRepository(client: client);
+      await repo.load();
+
+      final saved = await repo.editTimeVote('a1',
+          times: [keep], settings: const VoteSettings(multiple: true), duration: VoteDuration.hour1);
+
+      expect(saved, isFalse);
+      expect(calls, contains('DELETE /api/v1/appointments/a1/time-candidates/drop'));
+      expect(
+        calls,
+        contains('PUT /api/v1/appointments/a1/polls/TIME '
+            '{"multipleSelection":true,"anonymous":false,"allowAddingOptions":true,"durationMinutes":60}'),
+      );
     });
   });
 }

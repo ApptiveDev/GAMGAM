@@ -21,9 +21,10 @@ class PlaceVoteDraft {
 }
 
 /// 장소 "투표로 정하기" 페이지를 연다. 닫으면 null.
-/// 초기값을 넘기면 그 상태로 시작한다(약속 수정에서 재사용).
+/// 초기값과 [title]을 넘기면 그 상태로 시작한다(약속 수정에서 "장소 수정하기"로 재사용).
 Future<PlaceVoteDraft?> openPlaceVotePage(
   BuildContext context, {
+  String title = '장소 정하기',
   List<Place> initialPlaces = const [],
   VoteSettings initialSettings = const VoteSettings(),
   VoteDuration initialDuration = VoteDuration.min30,
@@ -32,6 +33,7 @@ Future<PlaceVoteDraft?> openPlaceVotePage(
     Navigator.of(context).push<PlaceVoteDraft>(MaterialPageRoute(
       fullscreenDialog: true,
       builder: (_) => PlaceVotePage(
+        title: title,
         initialPlaces: initialPlaces,
         initialSettings: initialSettings,
         initialDuration: initialDuration,
@@ -44,12 +46,14 @@ Future<PlaceVoteDraft?> openPlaceVotePage(
 class PlaceVotePage extends StatefulWidget {
   const PlaceVotePage({
     super.key,
+    this.title = '장소 정하기',
     this.initialPlaces = const [],
     this.initialSettings = const VoteSettings(),
     this.initialDuration = VoteDuration.min30,
     this.onRecommend,
   });
 
+  final String title;
   final List<Place> initialPlaces;
   final VoteSettings initialSettings;
   final VoteDuration initialDuration;
@@ -120,7 +124,7 @@ class _PlaceVotePageState extends State<PlaceVotePage> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 17),
               child: PickHeader(
-                title: '장소 정하기',
+                title: widget.title,
                 onClose: () => Navigator.of(context).pop(),
                 onDone: _canDone ? _done : null,
               ),

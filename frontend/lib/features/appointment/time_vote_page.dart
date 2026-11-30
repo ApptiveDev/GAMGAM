@@ -18,27 +18,35 @@ class TimeVoteDraft {
 }
 
 /// 시간 "투표로 정하기" 페이지를 연다. 닫으면 null.
-/// 초기값을 넘기면 그 상태로 시작한다(약속 수정에서 재사용).
+/// 초기값과 [title]을 넘기면 그 상태로 시작한다(약속 수정에서 "시간 수정하기"로 재사용).
 Future<TimeVoteDraft?> openTimeVotePage(
   BuildContext context, {
+  String title = '시간 정하기',
   List<DateTime> initialTimes = const [],
   VoteSettings initialSettings = const VoteSettings(),
   VoteDuration initialDuration = VoteDuration.min30,
 }) =>
     Navigator.of(context).push<TimeVoteDraft>(MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) => TimeVotePage(initialTimes: initialTimes, initialSettings: initialSettings, initialDuration: initialDuration),
+      builder: (_) => TimeVotePage(
+        title: title,
+        initialTimes: initialTimes,
+        initialSettings: initialSettings,
+        initialDuration: initialDuration,
+      ),
     ));
 
 /// 후보 시간 목록 + 항목 추가 + 투표 설정(복수선택·익명투표·선택항목 추가 허용·투표 진행 시간).
 class TimeVotePage extends StatefulWidget {
   const TimeVotePage({
     super.key,
+    this.title = '시간 정하기',
     this.initialTimes = const [],
     this.initialSettings = const VoteSettings(),
     this.initialDuration = VoteDuration.min30,
   });
 
+  final String title;
   final List<DateTime> initialTimes;
   final VoteSettings initialSettings;
   final VoteDuration initialDuration;
@@ -75,7 +83,7 @@ class _TimeVotePageState extends State<TimeVotePage> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 17),
               child: PickHeader(
-                title: '시간 정하기',
+                title: widget.title,
                 onClose: () => Navigator.of(context).pop(),
                 onDone: _candidates.isEmpty ? null : _done,
               ),

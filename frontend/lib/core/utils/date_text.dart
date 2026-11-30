@@ -23,6 +23,25 @@ abstract final class DateText {
     return days > 0 ? 'D-$days' : 'D+${-days}';
   }
 
+  /// 방금 전 · 5분 전 · 3시간 전 · 2일 전
+  static String ago(DateTime date, {DateTime? now}) {
+    final passed = (now ?? DateTime.now()).difference(date);
+    if (passed.inMinutes < 1) return '방금 전';
+    if (passed.inHours < 1) return '${passed.inMinutes}분 전';
+    if (passed.inDays < 1) return '${passed.inHours}시간 전';
+    return '${passed.inDays}일 전';
+  }
+
+  /// 30분 후 종료 · 3시간 후 종료 · 2일 후 종료. 이미 지났으면 "곧 종료"(서버가 다음 조회 때 마감으로 알려준다).
+  static String endsIn(DateTime end, {DateTime? now}) {
+    final left = end.difference(now ?? DateTime.now());
+    if (left <= Duration.zero) return '곧 종료';
+    final minutes = (left.inSeconds / 60).ceil();
+    if (minutes < 60) return '$minutes분 후 종료';
+    if (left.inHours < 24) return '${left.inHours}시간 후 종료';
+    return '${left.inDays}일 후 종료';
+  }
+
   /// 1:42:08
   static String countdown(Duration remaining) {
     if (remaining.isNegative) return '0:00:00';
