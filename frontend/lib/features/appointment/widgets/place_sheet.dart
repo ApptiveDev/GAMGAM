@@ -5,13 +5,14 @@ import '../../../core/theme/gam_text.dart';
 import '../../../core/widgets/gam/gam_icon.dart';
 import '../../../data/mock/mock_data.dart';
 import '../../../data/models/place.dart';
+import '../../place_map/place_map_page.dart';
 import '../place_picker_page.dart';
 import 'time_pick_parts.dart';
 import 'vote_card.dart';
 
 /// 장소 "바로 정하기" 시트. 위 칸에 직접 쓰거나 추천 장소의 ⊕를 눌러 고른다. (Figma 1607:26400 · 1607:27388)
 /// [initial]을 주면 그 장소로 시작한다(약속 수정에서 재사용). ✓를 누르면 고른 장소, 닫으면 null.
-/// 지도·내 위치 설정은 아직 붙이지 않았다.
+/// "지도"를 누르면 지도에서 위치를 골라 넣는다.
 Future<Place?> showDecidePlaceSheet(
   BuildContext context, {
   Place? initial,
@@ -79,6 +80,16 @@ class _DecidePlaceSheetState extends State<_DecidePlaceSheet> {
   /// "자세히 >": 추천 장소 페이지에서 하나 고르면 위 칸에 넣는다.
   Future<void> _more() async {
     final place = await openRecommendPlaces(context, added: {if (_picked != null) _picked!.name});
+    if (place == null || !mounted) return;
+    setState(() {
+      _picked = place;
+      _typed.text = place.name;
+    });
+  }
+
+  /// "지도": 지도에서 고른 장소를 위 칸에 넣는다.
+  Future<void> _fromMap() async {
+    final place = await openPlaceMapPage(context, initial: _picked);
     if (place == null || !mounted) return;
     setState(() {
       _picked = place;
@@ -167,8 +178,7 @@ class _DecidePlaceSheetState extends State<_DecidePlaceSheet> {
           ),
           const SizedBox(width: 12),
           GestureDetector(
-            // 지도는 아직 붙이지 않았다.
-            onTap: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('지도에서 고르기는 준비 중이에요'))),
+            onTap: _fromMap,
             child: Text('지도', style: _medium(13, _picked == null ? GamColors.text900 : GamColors.text400)),
           ),
         ]),

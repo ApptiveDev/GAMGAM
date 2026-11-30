@@ -5,6 +5,7 @@ import '../../core/theme/gam_text.dart';
 import '../../core/widgets/gam/pink_frame.dart';
 import '../../data/models/place.dart';
 import '../../data/models/vote_settings.dart';
+import '../place_map/place_map_page.dart';
 import 'place_picker_page.dart';
 import 'widgets/time_pick_parts.dart';
 import 'widgets/vote_settings_parts.dart';
@@ -262,6 +263,20 @@ class _CandidateRowState extends State<_CandidateRow> {
 
   bool get _editing => _opening || c.focus.hasFocus || c.name.isEmpty;
 
+  /// "지도": 지도에서 고른 장소로 이 후보를 바꾼다.
+  /// 지도로 넘어가며 글자 칸 포커스가 빠져도 빈 줄로 지워지지 않게 다녀오는 동안 [_opening]을 켜 둔다.
+  Future<void> _fromMap() async {
+    _opening = true;
+    final place = await openPlaceMapPage(context, initial: c.place);
+    if (!mounted) return;
+    _opening = false;
+    if (place != null) {
+      c.place = place;
+      c.text.text = place.name;
+    }
+    widget.onChanged();
+  }
+
   @override
   Widget build(BuildContext context) {
     final editing = _editing;
@@ -283,7 +298,7 @@ class _CandidateRowState extends State<_CandidateRow> {
             ),
             const SizedBox(width: 8),
             GestureDetector(
-              onTap: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('지도는 준비 중이에요'))),
+              onTap: _fromMap,
               child: Text('지도', style: _medium(13, editing ? GamColors.text900 : GamColors.text400)),
             ),
           ]),
