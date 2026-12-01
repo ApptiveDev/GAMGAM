@@ -183,7 +183,8 @@ class _AppointmentPageState extends State<AppointmentPage> {
         Text('총 ${a.participants.length}명', style: GamText.name15.copyWith(color: GamColors.text600.withValues(alpha: 0.6))),
       ]),
       const SizedBox(height: 40),
-      ArrivalRow(participants: a.participants, arrivedIds: arrivedIds, messages: MockData.statusMessages),
+      // 지도를 아직 안 열어 당일 현황이 없으면 목업 메시지를 보여준다.
+      ArrivalRow(participants: a.participants, arrivedIds: arrivedIds, messages: session?.statusMessages ?? MockData.statusMessages),
     ];
   }
 

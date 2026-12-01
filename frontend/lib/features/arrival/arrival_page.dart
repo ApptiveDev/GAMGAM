@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -80,10 +82,13 @@ class _ArrivalPageState extends State<ArrivalPage> {
     if (mounted) context.go(AppRoutes.home);
   }
 
-  /// 약속 시각 + 지각 기준을 넘겨 도착한 사람과 늦은 분.
+  /// 지각한 사람과 늦은 분.
+  /// 서버가 판정했으면([LiveParticipant.late]) 그 값을 쓴다. 서버는 약속 시각을 조금이라도 넘기면 지각이라 최소 1분으로 센다.
+  /// 판정이 없으면(목업) 약속 시각 + 지각 기준으로 센다.
   static List<(LiveParticipant, int)> _latecomers(Appointment a, LiveSession s) => [
         for (final p in s.arrivalOrder)
-          if (p.arrivedAt!.difference(s.appointmentTime).inMinutes > a.lateThresholdMinutes) (p, p.arrivedAt!.difference(s.appointmentTime).inMinutes),
+          if (p.late ?? p.arrivedAt!.difference(s.appointmentTime).inMinutes > a.lateThresholdMinutes)
+            (p, max(1, p.arrivedAt!.difference(s.appointmentTime).inMinutes)),
       ];
 }
 

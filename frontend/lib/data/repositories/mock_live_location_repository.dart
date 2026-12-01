@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
+
 import '../mock/mock_data.dart';
 import '../models/appointment.dart';
 import '../models/geo_point.dart';
@@ -80,6 +82,25 @@ class MockLiveLocationRepository extends LiveLocationRepository {
           participant.withPosition(null),
     ]);
     notifyListeners();
+  }
+
+  /// 서버 도착 현황으로 참여자를 바꾼다. 서버 값을 앱 값으로 옮기는 일은 [ApiLiveLocationRepository]가 한다.
+  @protected
+  void updateParticipants(String appointmentId, LiveParticipant Function(LiveParticipant) change) {
+    final sim = _sims[appointmentId];
+    if (sim == null) return;
+    sim.session = sim.session.copyWith(participants: [for (final p in sim.session.participants) change(p)]);
+    notifyListeners();
+  }
+
+  /// 서버가 알려준 콕 찌르기 쿨다운 끝나는 시각. null이면 지금 바로 찌를 수 있다.
+  @protected
+  void setPokeCooldown(String appointmentId, String targetId, DateTime? until) {
+    if (until == null) {
+      _cooldowns.remove('$appointmentId/$targetId');
+    } else {
+      _cooldowns['$appointmentId/$targetId'] = until;
+    }
   }
 
   void setTransport(String appointmentId, String participantId, Transport transport) {
@@ -170,6 +191,7 @@ class MockLiveLocationRepository extends LiveLocationRepository {
         position: runner.home,
         etaMinutes: role.travelMinutes,
         arrivedAt: role.arrivedBefore == null ? null : start.subtract(Duration(minutes: role.arrivedBefore!)),
+        statusMessage: MockData.statusMessages[p.id],
       ));
       if (role.initialCooldown != null) _cooldowns['${a.id}/${p.id}'] = DateTime.now().add(role.initialCooldown!);
     }

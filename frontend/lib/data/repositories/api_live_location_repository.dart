@@ -9,9 +9,9 @@ import '../models/geo_point.dart';
 import '../models/live_location.dart';
 import 'mock_live_location_repository.dart';
 
-/// 서버 약속은 위치 API(PUT /appointments/{id}/location, GET /appointments/{id}/map)로 그리고, 나머지는 목업 시뮬레이션을 쓴다.
+/// 서버 약속은 위치 API(PUT /location, GET /map)와 도착 현황(GET /attendance)으로 그리고, 나머지는 목업 시뮬레이션을 쓴다.
 ///
-/// 서버가 아직 주지 않는 것: 친구의 ETA·상태·도착 시각·이동수단·공유 범위, 콕 찌르기.
+/// 서버가 아직 주지 않는 것: 친구의 공유 범위(BASIC·CLOSE 구분), 콕 찌르기 횟수.
 class ApiLiveLocationRepository extends MockLiveLocationRepository {
   ApiLiveLocationRepository({super.meId, required ApiClient client, bool Function(String appointmentId)? isServerAppointment})
       : _client = client,
@@ -53,9 +53,20 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
     super.dispose();
   }
 
+  /// 3초마다: 내 위치를 올리고 친구 위치를 받은 뒤, 도착 현황을 받는다.
+  /// 내 GPS를 못 받아도 도착 현황(친구 상태·ETA·도착)은 받는다.
   Future<void> _sync(String appointmentId) async {
     final mine = await _currentPosition();
-    if (mine == null) return;
+    if (mine != null) await _syncLocation(appointmentId, mine);
+    if (!isLiveFromServer(appointmentId)) return;
+    try {
+      applyAttendance(appointmentId, await _client.get('/api/v1/appointments/$appointmentId/attendance') as Map<String, dynamic>);
+    } catch (_) {
+      // 공유 시간(약속 30분 전 ~ 30분 후) 밖이거나 서버가 꺼져 있으면 다음 주기에 다시 시도한다.
+    }
+  }
+
+  Future<void> _syncLocation(String appointmentId, Position mine) async {
     final speedKmh = math.max(0.0, mine.speed * 3.6);
     final transport = Transport.fromSpeedKmh(speedKmh);
     final point = GeoPoint(mine.latitude, mine.longitude);
@@ -78,9 +89,56 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
           await _client.get('/api/v1/appointments/$appointmentId/map?latitude=${mine.latitude}&longitude=${mine.longitude}') as Map<String, dynamic>;
       applyServerPositions(appointmentId, mapPositions(data));
     } catch (_) {
-      // 공유 시간(약속 30분 전 ~ 30분 후) 밖이거나 서버가 꺼져 있으면 다음 주기에 다시 시도한다.
+      // 공유 시간 밖이거나 서버가 꺼져 있으면 다음 주기에 다시 시도한다.
     }
   }
+
+  /// 도착 현황(`GET /attendance`)을 반영한다: 상태·ETA·도착 시각·이동수단·상태 메시지·지각 여부·콕 찌르기 쿨다운.
+  /// 위치는 지도 응답([applyServerPositions])이 맡는다. 내 ETA·출발 여부는 기기 GPS로 계산한 값을 지킨다.
+  void applyAttendance(String appointmentId, Map<String, dynamic> data) {
+    final items = {
+      for (final item in (data['participants'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>()) _localId(item['id'] as String): item,
+    };
+    updateParticipants(appointmentId, (p) {
+      final item = items[p.id];
+      if (item == null) return p;
+      final mine = p.id == meId;
+      final state = item['state'] as String?;
+      final arrivedAt = _time(item['arrivedAt']);
+      return LiveParticipant(
+        participant: p.participant,
+        // 서버는 공유 여부만 알려준다. 친구가 공유를 끄면 "공유 꺼짐", 다시 켜면 기본으로 돌린다. 내 범위는 내가 고른 값.
+        shareLevel: mine
+            ? p.shareLevel
+            : item['sharingEnabled'] == false
+                ? ShareLevel.off
+                : (p.shareLevel == ShareLevel.off ? ShareLevel.basic : p.shareLevel),
+        transport: _transport(item['transport'] as String?) ?? p.transport,
+        departed: (mine && p.departed) || state == 'EN_ROUTE' || state == 'ARRIVED',
+        position: p.position,
+        etaMinutes: mine ? p.etaMinutes : item['etaMinutes'] as int?,
+        arrivedAt: state == 'ARRIVED' ? (arrivedAt ?? DateTime.now()) : null,
+        statusMessage: item['statusMessage'] as String?,
+        late: item['late'] as bool?,
+      );
+    });
+    for (final MapEntry(key: id, value: item) in items.entries) {
+      if (id != meId) setPokeCooldown(appointmentId, id, _time(item['nextPokeAt']));
+    }
+  }
+
+  /// 서버 사용자 id 중 로그인한 나는 앱의 [meId]로 바꾼다. 화면은 [meId]로 나를 찾는다.
+  String _localId(String serverUserId) => serverUserId == _client.user?.id ? meId : serverUserId;
+
+  DateTime? _time(Object? json) => json == null ? null : DateTime.parse(json as String).toLocal();
+
+  /// 서버 이동수단(WALK·BICYCLE·CAR·TRANSIT·OTHER) → 앱. 앱에 자전거·기타가 없어 걷기로 둔다.
+  static Transport? _transport(String? value) => switch (value) {
+        'WALK' || 'BICYCLE' || 'OTHER' => Transport.walk,
+        'TRANSIT' => Transport.bus,
+        'CAR' => Transport.car,
+        _ => null,
+      };
 
   /// 지도 응답에서 친구 위치만 꺼낸다. 내 위치는 기기 GPS로 넣으므로 뺀다.
   /// 좌표를 숨긴 사람(BASIC·OFF)은 null로 둔다.
@@ -93,12 +151,17 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
             },
       };
 
+  /// 기기 GPS. 권한이 없거나 GPS를 못 쓰는 환경(데스크톱·테스트)이면 null. 그래도 도착 현황은 받는다.
   Future<Position?> _currentPosition() async {
-    if (!await Geolocator.isLocationServiceEnabled()) return null;
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
-    if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) return null;
-    return Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high));
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return null;
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) return null;
+      return await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high));
+    } catch (_) {
+      return null;
+    }
   }
 
   int _etaMinutes(GeoPoint from, GeoPoint to, double speedMetersPerSecond) {
