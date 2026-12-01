@@ -183,14 +183,24 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
       appointmentId,
       (a) => a.copyWith(
         status: _status(json['status'] as String),
-        timeOptions: [
+        timeOptions: _keepOrder(a.timeOptions, [
           for (final o in timeOptions)
-            TimeOption(id: o['candidateId'] as String, value: DateTime.parse(o['time'] as String).toLocal(), voterIds: _userIds(o['voterIds'])),
-        ],
-        placeOptions: [
+            TimeOption(
+              id: o['candidateId'] as String,
+              value: DateTime.parse(o['time'] as String).toLocal(),
+              voterIds: _optionVoters(o),
+              voteCount: o['voteCount'] as int?,
+            ),
+        ]),
+        placeOptions: _keepOrder(a.placeOptions, [
           for (final o in placeOptions)
-            PlaceOption(id: o['candidateId'] as String, value: _place(o['place'] as Map<String, dynamic>), voterIds: _userIds(o['voterIds'])),
-        ],
+            PlaceOption(
+              id: o['candidateId'] as String,
+              value: _place(o['place'] as Map<String, dynamic>),
+              voterIds: _optionVoters(o),
+              voteCount: o['voteCount'] as int?,
+            ),
+        ]),
         timeVoteSettings: timePoll == null ? null : _settings(timePoll),
         placeVoteSettings: placePoll == null ? null : _settings(placePoll),
         // 종료됐지만 아직 확정 전(CLOSED)이면 "확정대기 중"으로 보여준다.
@@ -248,6 +258,23 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
   String _localId(String serverUserId) => serverUserId == client.user?.id ? me.id : serverUserId;
 
   List<String> _userIds(Object? json) => [for (final id in json as List<dynamic>? ?? []) _localId(id as String)];
+
+  /// 익명 투표면 서버가 투표자를 숨기고 내가 투표했는지만 알려준다(`votedByMe`). 그때는 나만 넣어 둔다.
+  List<String> _optionVoters(Map<String, dynamic> option) {
+    final ids = _userIds(option['voterIds']);
+    return ids.isEmpty && option['votedByMe'] == true ? [me.id] : ids;
+  }
+
+  /// 투표 응답은 득표순이다. 투표 카드에서 줄이 움직이지 않게 지금 보이는 순서(등록순)를 지키고, 새 후보는 뒤에 붙인다.
+  /// 확정하기 페이지는 따로 득표순으로 보여준다.
+  List<VoteOption<T>> _keepOrder<T>(List<VoteOption<T>> current, List<VoteOption<T>> server) {
+    final byId = {for (final o in server) o.id: o};
+    return [
+      for (final o in current)
+        if (byId.remove(o.id) case final kept?) kept,
+      ...byId.values,
+    ];
+  }
 
   /// 후보별 투표자. 서버는 `{candidateId: [userId]}`로 주고, 익명 투표면 빈 객체다.
   Map<String, List<String>> _voters(Object? json) => {
