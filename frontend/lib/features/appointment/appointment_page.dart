@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -53,6 +55,12 @@ class _AppointmentPageState extends State<AppointmentPage> {
   final _scroll = ScrollController();
 
   @override
+  void initState() {
+    super.initState();
+    context.read<AppointmentRepository>().refreshVotes(widget.appointmentId);
+  }
+
+  @override
   void dispose() {
     _scroll.dispose();
     super.dispose();
@@ -89,15 +97,71 @@ class _AppointmentPageState extends State<AppointmentPage> {
     );
   }
 
-  List<Widget> _sections(Appointment a) => [
-        DetailSection(title: '시간', child: a.isVotingTime ? _timeVote(a) : _TimeCard(time: a.time)),
-        const SizedBox(height: 26),
-        DetailSection(title: '장소', child: a.isVotingPlace ? _placeVote(a) : _PlaceCard(place: a.place)),
-        if (a.isVotingPlace) ...[
-          const SizedBox(height: 36),
-          _recommendations(a),
-        ],
-      ];
+  List<Widget> _sections(Appointment a) {
+    final host = a.isHost(context.read<AppointmentRepository>().me.id);
+    // 수정은 약속장만, 후보가 있고 아직 마감 전인 투표에서만 한다(마감되면 서버가 후보 변경을 막는다).
+    final editTime = host && a.isVotingTime && !a.timeVoteClosed && a.timeOptions.isNotEmpty;
+    final editPlace = host && a.isVotingPlace && !a.placeVoteClosed && a.placeOptions.isNotEmpty;
+    return [
+      DetailSection(
+        title: '시간',
+        subtitle: a.isVotingTime && !a.timeVoteClosed ? _VoteTiming.of(a.timeVoteStartedAt, a.timeVoteEndsAt) : null,
+        trailing: editTime ? _VoteMenu(onShare: () => _Header._copyInvite(context, a), onEdit: () => _editTime(a)) : null,
+        child: a.isVotingTime ? _timeVote(a) : _TimeCard(time: a.time),
+      ),
+      const SizedBox(height: 26),
+      DetailSection(
+        title: '장소',
+        subtitle: a.isVotingPlace && !a.placeVoteClosed ? _VoteTiming.of(a.placeVoteStartedAt, a.placeVoteEndsAt) : null,
+        trailing: editPlace ? _VoteMenu(onShare: () => _Header._copyInvite(context, a), onEdit: () => _editPlace(a)) : null,
+        child: a.isVotingPlace ? _placeVote(a) : _PlaceCard(appointmentId: a.id, place: a.place),
+      ),
+      if (a.isVotingPlace) ...[
+        const SizedBox(height: 36),
+        _recommendations(a),
+      ],
+    ];
+  }
+
+  /// 시간 수정하기: "투표로 정하기" 페이지를 지금 후보·설정으로 열어 고친다.
+  Future<void> _editTime(Appointment a) async {
+    final repo = context.read<AppointmentRepository>();
+    final draft = await openTimeVotePage(
+      context,
+      title: '시간 수정하기',
+      initialTimes: [for (final o in a.timeOptions) o.value],
+      initialSettings: a.timeVoteSettings,
+      initialDuration: a.timeVoteDuration,
+    );
+    if (draft == null || !mounted) return;
+    await _saveEdit(() => repo.editTimeVote(a.id, times: draft.times, settings: draft.settings, duration: draft.duration));
+  }
+
+  /// 장소 수정하기. [_editTime]과 같다.
+  Future<void> _editPlace(Appointment a) async {
+    final repo = context.read<AppointmentRepository>();
+    final draft = await openPlaceVotePage(
+      context,
+      title: '장소 수정하기',
+      initialPlaces: [for (final o in a.placeOptions) o.value],
+      initialSettings: a.placeVoteSettings,
+      initialDuration: a.placeVoteDuration,
+    );
+    if (draft == null || !mounted) return;
+    await _saveEdit(() => repo.editPlaceVote(a.id, places: draft.places, settings: draft.settings, duration: draft.duration));
+  }
+
+  /// 수정을 저장한다. 표가 있어 설정만 못 바꿨거나(false) 저장에 실패하면 안내를 띄운다.
+  Future<void> _saveEdit(Future<bool> Function() run) async {
+    String? message;
+    try {
+      if (!await run()) message = '이미 투표한 사람이 있어서 투표 설정은 바꾸지 못했어요';
+    } catch (_) {
+      message = '수정하지 못했어요. 잠시 후 다시 시도해 주세요';
+    }
+    if (message == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
 
   List<Widget> _liveSections(Appointment a) {
     final session = context.watch<LiveLocationRepository>().session(a.id);
@@ -109,7 +173,7 @@ class _AppointmentPageState extends State<AppointmentPage> {
         child: Column(children: [
           DetailSection(title: '시간', titlePadding: 5, child: _TimeCard(time: a.time, countdown: true)),
           const SizedBox(height: 26),
-          DetailSection(title: '장소', titlePadding: 5, child: _PlaceCard(place: a.place)),
+          DetailSection(title: '장소', titlePadding: 5, child: _PlaceCard(appointmentId: a.id, place: a.place)),
         ]),
       ),
       const SizedBox(height: 32),
@@ -249,7 +313,7 @@ class _AppointmentPageState extends State<AppointmentPage> {
     switch (method) {
       case DecideMethod.direct:
         final time = await showDecideTimeSheet(context);
-        if (time != null) await repo.decideTime(a.id, time);
+        if (time != null) await _decide(() => repo.decideTime(a.id, time));
       case DecideMethod.vote:
         final draft = await openTimeVotePage(context, initialDuration: a.timeVoteDuration);
         if (draft != null) await repo.startTimeVote(a.id, times: draft.times, settings: draft.settings, duration: draft.duration);
@@ -272,7 +336,7 @@ class _AppointmentPageState extends State<AppointmentPage> {
     switch (method) {
       case DecideMethod.direct:
         final place = await showDecidePlaceSheet(context);
-        if (place != null) await repo.decidePlace(a.id, place);
+        if (place != null) await _decide(() => repo.decidePlace(a.id, place));
       case DecideMethod.vote:
         final draft = await openPlaceVotePage(context, initialDuration: a.placeVoteDuration);
         if (draft != null) await repo.startPlaceVote(a.id, places: draft.places, settings: draft.settings, duration: draft.duration);
@@ -306,13 +370,8 @@ class _AppointmentPageState extends State<AppointmentPage> {
       context,
       options: [for (final o in a.timeOptions) option(o.value, o.voteCount)],
       participantCount: a.participants.length,
-      directLabel: '다른 시간 직접 정하기',
-      onDirect: (ctx) async {
-        final t = await showDecideTimeSheet(ctx, initial: a.time);
-        return t == null ? null : option(t);
-      },
     );
-    if (time != null) await repo.decideTime(a.id, time);
+    if (time != null) await _decide(() => repo.decideTime(a.id, time));
   }
 
   Future<void> _confirmPlace(Appointment a) async {
@@ -323,24 +382,33 @@ class _AppointmentPageState extends State<AppointmentPage> {
       context,
       options: [for (final o in a.placeOptions) option(o.value, o.voteCount)],
       participantCount: a.participants.length,
-      directLabel: '다른 장소 직접 정하기',
-      same: (x, y) => x.name == y.name,
-      onDirect: (ctx) async {
-        final p = await showDecidePlaceSheet(ctx);
-        return p == null ? null : option(p);
-      },
     );
-    if (place != null) await repo.decidePlace(a.id, place);
+    if (place != null) await _decide(() => repo.decidePlace(a.id, place));
+  }
+
+  /// 시간·장소를 확정한다. 서버가 거절하면(이미 지난 시간 등) 안내를 띄운다.
+  Future<void> _decide(Future<void> Function() run) async {
+    try {
+      await run();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('확정하지 못했어요. 잠시 후 다시 시도해 주세요')));
+    }
   }
 
   /// 투표 종료하기(약속장만). 확인을 받고 "확정대기 중"으로 넘긴다.
   Future<void> _close(Appointment a, {required bool time}) async {
     final repo = context.read<AppointmentRepository>();
     if (!await confirmCloseVote(context)) return;
-    if (time) {
-      await repo.closeTimeVote(a.id);
-    } else {
-      await repo.closePlaceVote(a.id);
+    try {
+      if (time) {
+        await repo.closeTimeVote(a.id);
+      } else {
+        await repo.closePlaceVote(a.id);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('투표를 종료하지 못했어요. 잠시 후 다시 시도해 주세요')));
     }
   }
 }
@@ -421,6 +489,142 @@ class _Header extends StatelessWidget {
   }
 }
 
+/// 투표 중인 섹션 제목 아래 "방금 전 · 30분 후 종료". 남은 시간이 줄어들도록 30초마다 다시 그린다.
+/// Figma: 11 Medium #666666, 행간 130%, 가운데 점은 11 Black #999999, 간격 3.
+class _VoteTiming extends StatefulWidget {
+  const _VoteTiming({required this.startedAt, required this.endsAt});
+
+  /// 투표 설정을 저장하기 전(시각을 모름)이면 null.
+  static Widget? of(DateTime? startedAt, DateTime? endsAt) =>
+      startedAt == null || endsAt == null ? null : _VoteTiming(startedAt: startedAt, endsAt: endsAt);
+
+  final DateTime startedAt;
+  final DateTime endsAt;
+
+  @override
+  State<_VoteTiming> createState() => _VoteTimingState();
+}
+
+class _VoteTimingState extends State<_VoteTiming> {
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 30), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final text = GamText.meta11.copyWith(height: 1.3);
+    return Row(children: [
+      Text(DateText.ago(widget.startedAt, now: now), style: text),
+      const SizedBox(width: 3),
+      Text('·', style: GamText.dot11),
+      const SizedBox(width: 3),
+      Text(DateText.endsIn(widget.endsAt, now: now), style: text),
+    ]);
+  }
+}
+
+/// 시간·장소 섹션 제목 오른쪽 ··· 메뉴(약속장만). 공유하기·수정하기·삭제하기. (Figma 수정 버튼)
+/// 삭제하기는 전체 삭제인지 선택 삭제인지 디자인 확인 전이라 아직 안내만 띄운다.
+///
+/// Figma 그림자(box-shadow 0 0 4 rgba(33,33,33,.2))는 PopupMenuButton의 elevation으로 낼 수 없어서
+/// 메뉴 상자를 직접 그려 ··· 아래에 띄운다. 바깥을 누르면 닫힌다.
+class _VoteMenu extends StatefulWidget {
+  const _VoteMenu({required this.onShare, required this.onEdit});
+
+  final VoidCallback onShare;
+  final VoidCallback onEdit;
+
+  @override
+  State<_VoteMenu> createState() => _VoteMenuState();
+}
+
+class _VoteMenuState extends State<_VoteMenu> {
+  final _portal = OverlayPortalController();
+  final _link = LayerLink();
+
+  /// 메뉴를 닫고 고른 항목을 실행한다.
+  void _pick(VoidCallback action) {
+    _portal.hide();
+    action();
+  }
+
+  @override
+  Widget build(BuildContext context) => CompositedTransformTarget(
+        link: _link,
+        child: OverlayPortal(
+          controller: _portal,
+          overlayChildBuilder: (_) => Stack(children: [
+            Positioned.fill(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _portal.hide)),
+            // Figma: 메뉴 오른쪽 끝이 ··· 아이콘 오른쪽보다 1 안쪽, 위는 아이콘 바로 아래. 아이콘 둘레 여백 4를 뺀다.
+            CompositedTransformFollower(
+              link: _link,
+              targetAnchor: Alignment.bottomRight,
+              followerAnchor: Alignment.topRight,
+              offset: const Offset(-5, -3),
+              child: _menu(),
+            ),
+          ]),
+          child: Tooltip(
+            message: '더보기',
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _portal.toggle,
+              child: const Padding(padding: EdgeInsets.all(4), child: Icon(Icons.more_horiz, size: 24, color: GamColors.text900)),
+            ),
+          ),
+        ),
+      );
+
+  /// Figma 항목 글자: Pretendard Regular 14, 행간 100%, 자간 -0.25, #2C2E30.
+  static final _itemText = GamText.body16.copyWith(fontSize: 14, fontWeight: FontWeight.w400, letterSpacing: -0.25, color: const Color(0xFF2C2E30));
+
+  /// Figma: 너비 124, 항목 높이 46(전체 138), 여백 0, 모서리 16, 흰 바탕, 그림자 0 0 4 rgba(33,33,33,.2).
+  /// 항목은 안쪽 여백 16, 누르는 동안 #F4F5F7.
+  Widget _menu() => Container(
+        width: 124,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: const [BoxShadow(color: Color(0x33212121), blurRadius: 4)],
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              for (final (label, action) in [
+                ('공유하기', widget.onShare),
+                ('수정하기', widget.onEdit),
+                ('삭제하기', () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('삭제하기는 준비 중이에요')))),
+              ])
+                InkWell(
+                  onTap: () => _pick(action),
+                  highlightColor: GamColors.pickPage,
+                  splashFactory: NoSplash.splashFactory,
+                  child: Container(
+                    height: 46,
+                    padding: const EdgeInsets.all(16),
+                    alignment: Alignment.centerLeft,
+                    child: Text(label, style: _itemText),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+      );
+}
+
 /// 정해진 시간. 위치 공유 시간이면 오른쪽 아래에 남은 시간.
 class _TimeCard extends StatelessWidget {
   const _TimeCard({required this.time, this.countdown = false});
@@ -457,15 +661,33 @@ class _TimeCard extends StatelessWidget {
   }
 }
 
-/// 정해진 장소 + 날씨. 날씨는 아직 목업 고정값.
-class _PlaceCard extends StatelessWidget {
-  const _PlaceCard({required this.place});
+/// 정해진 장소 + 현재 날씨. 날씨를 받아오지 못하면 날씨 칸을 숨긴다.
+class _PlaceCard extends StatefulWidget {
+  const _PlaceCard({required this.appointmentId, required this.place});
 
+  final String appointmentId;
   final Place? place;
 
   @override
+  State<_PlaceCard> createState() => _PlaceCardState();
+}
+
+class _PlaceCardState extends State<_PlaceCard> {
+  late var _weather = _load();
+
+  /// 다시 그릴 때마다 부르지 않도록, 장소가 바뀔 때만 새로 받아온다.
+  @override
+  void didUpdateWidget(_PlaceCard old) {
+    super.didUpdateWidget(old);
+    if (old.place?.name != widget.place?.name) _weather = _load();
+  }
+
+  Future<({double temperature, int code})?> _load() async =>
+      widget.place == null ? null : context.read<AppointmentRepository>().weatherOf(widget.appointmentId);
+
+  @override
   Widget build(BuildContext context) {
-    final p = place;
+    final p = widget.place;
     return InfoCard(
       child: Row(children: [
         Expanded(
@@ -485,16 +707,45 @@ class _PlaceCard extends StatelessWidget {
             ],
           ]),
         ),
-        if (p != null) ...[
-          const SizedBox(width: 32),
-          Column(children: [
-            const GamIcon('ic_cloud', size: 22),
-            const SizedBox(height: 3),
-            Text('28°C', style: GamText.regular12.copyWith(color: GamColors.text800)),
-          ]),
-        ],
+        if (p != null)
+          FutureBuilder(
+            future: _weather,
+            builder: (context, snapshot) {
+              final weather = snapshot.data;
+              if (weather == null) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(left: 32),
+                child: Column(children: [
+                  _WeatherIcon(weather.code),
+                  const SizedBox(height: 3),
+                  Text('${weather.temperature.round()}°C', style: GamText.regular12.copyWith(color: GamColors.text800)),
+                ]),
+              );
+            },
+          ),
       ]),
     );
+  }
+}
+
+/// WMO 날씨 코드별 아이콘. 흐림은 Figma 아이콘, 나머지는 디자인 아이콘이 없어 Flutter 기본 아이콘을 쓴다.
+class _WeatherIcon extends StatelessWidget {
+  const _WeatherIcon(this.code);
+
+  final int code;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = switch (code) {
+      0 => Icons.wb_sunny_outlined,
+      >= 1 && <= 3 => null,
+      45 || 48 => Icons.foggy,
+      >= 51 && <= 67 || >= 80 && <= 82 => Icons.umbrella_outlined,
+      >= 71 && <= 77 || 85 || 86 => Icons.ac_unit,
+      >= 95 => Icons.thunderstorm_outlined,
+      _ => null,
+    };
+    return icon == null ? const GamIcon('ic_cloud', size: 22) : Icon(icon, size: 22, color: GamColors.text800);
   }
 }
 

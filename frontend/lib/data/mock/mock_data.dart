@@ -149,6 +149,11 @@ abstract final class MockData {
           PlaceOption(id: 'p1', value: darak, voterIds: [doyun.id, seoa.id]),
           PlaceOption(id: 'p2', value: nanpo, voterIds: [minjun.id]),
         ],
+        // 디자인 시안처럼 "방금 전 · 30분 후 종료".
+        timeVoteStartedAt: now,
+        timeVoteEndsAt: now.add(const Duration(minutes: 30)),
+        placeVoteStartedAt: now,
+        placeVoteEndsAt: now.add(const Duration(minutes: 30)),
       ),
       Appointment(
         id: 'a-seongsu',

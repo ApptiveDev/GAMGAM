@@ -29,6 +29,13 @@ abstract class AppointmentRepository extends ChangeNotifier {
   Appointment? findById(String id);
   Appointment? findByInviteCode(String code);
 
+  /// 약속 상세를 열 때 투표 현황(후보·득표·투표 설정·마감 상태)을 다시 받아온다.
+  Future<void> refreshVotes(String appointmentId);
+
+  /// 확정 장소의 현재 날씨. 기온은 섭씨, code는 WMO 날씨 코드. 약속 시각의 예보가 아니다.
+  /// 장소에 좌표가 없거나 날씨를 받아오지 못하면 null.
+  Future<({double temperature, int code})?> weatherOf(String appointmentId);
+
   /// 초대 링크 (카카오톡 공유, 복사용).
   String inviteLink(Appointment appointment);
 
@@ -59,8 +66,9 @@ abstract class AppointmentRepository extends ChangeNotifier {
 
   Future<void> addTimeOption(String appointmentId, DateTime time);
 
-  /// 시간 "바로 정하기" — 약속장이 투표 없이 시간을 확정한다.
-  /// 서버에서는 확정 API에 시간 값을 넘기면 후보로 추가한 뒤 바로 확정한다(요청 1번).
+  /// 시간 확정(약속장만). 서버 확정 API는 후보 id만 받는다.
+  /// - 확정하기 페이지: 투표가 마감돼 후보를 더할 수 없으므로 기존 후보만 고른다 → 그 id로 확정.
+  /// - "바로 정하기": 투표를 열지 않아 후보가 없다 → 후보로 추가해 받은 id로 확정.
   Future<void> decideTime(String appointmentId, DateTime time);
 
   /// 시간 "투표로 정하기" — 후보와 투표 설정을 한 번에 올려 투표를 연다.
@@ -80,8 +88,27 @@ abstract class AppointmentRepository extends ChangeNotifier {
     required VoteDuration duration,
   });
 
-  /// 장소 "바로 정하기" — 약속장이 투표 없이 장소를 확정한다.
+  /// 장소 확정(약속장만). 서버 확정 API는 후보 id만 받는다.
+  /// - 확정하기 페이지: 투표가 마감돼 후보를 더할 수 없으므로 기존 후보만 고른다 → 그 id로 확정.
+  /// - "바로 정하기": 투표를 열지 않아 후보가 없다 → 후보로 추가해 받은 id로 확정.
+  /// 이름이 같아도 좌표가 다르면 다른 후보다(서버 중복 기준과 같다).
   Future<void> decidePlace(String appointmentId, Place place);
+
+  /// 시간·장소 투표 수정하기(약속장만, 마감 전). 고친 뒤의 후보 목록과 설정을 통째로 받는다.
+  /// 전과 같은 후보는 표를 그대로 두고, 없어진 후보는 지우고, 새 후보는 더한다.
+  /// 투표 설정은 이미 표가 있으면 바꿀 수 없다(서버 409). 그때는 후보만 고치고 false를 돌려준다.
+  Future<bool> editTimeVote(
+    String appointmentId, {
+    required List<DateTime> times,
+    required VoteSettings settings,
+    required VoteDuration duration,
+  });
+  Future<bool> editPlaceVote(
+    String appointmentId, {
+    required List<Place> places,
+    required VoteSettings settings,
+    required VoteDuration duration,
+  });
 
   /// 투표 종료하기(약속장만) — 더 받지 않고 "확정대기 중"이 된다.
   /// 확정은 약속장이 확정하기 페이지에서 고른 값으로 [decideTime]·[decidePlace]를 불러 한다.

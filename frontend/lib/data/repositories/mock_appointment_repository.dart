@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
+
 import '../mock/mock_data.dart';
 import '../models/appointment.dart';
 import '../models/decision_template.dart';
@@ -179,10 +181,13 @@ class MockAppointmentRepository extends AppointmentRepository {
     required VoteDuration duration,
   }) async {
     await Future.delayed(_latency);
+    final now = DateTime.now();
     _update(appointmentId, (a) => a.copyWith(
           timeOptions: [for (final t in times) TimeOption(id: 't-${t.millisecondsSinceEpoch}', value: t)],
           timeVoteSettings: settings,
           timeVoteDuration: duration,
+          timeVoteStartedAt: now,
+          timeVoteEndsAt: now.add(duration.duration),
         ));
   }
 
@@ -201,10 +206,13 @@ class MockAppointmentRepository extends AppointmentRepository {
     required VoteDuration duration,
   }) async {
     await Future.delayed(_latency);
+    final now = DateTime.now();
     _update(appointmentId, (a) => a.copyWith(
           placeOptions: [for (final (i, p) in places.indexed) PlaceOption(id: 'p$i-${p.name.hashCode}', value: p)],
           placeVoteSettings: settings,
           placeVoteDuration: duration,
+          placeVoteStartedAt: now,
+          placeVoteEndsAt: now.add(duration.duration),
         ));
   }
 
@@ -218,6 +226,62 @@ class MockAppointmentRepository extends AppointmentRepository {
           : [...a.placeOptions, PlaceOption(id: 'p-${place.name.hashCode}', value: place)];
       return _settle(a.copyWith(placeOptions: options, confirmedPlace: place));
     });
+  }
+
+  @override
+  Future<bool> editTimeVote(
+    String appointmentId, {
+    required List<DateTime> times,
+    required VoteSettings settings,
+    required VoteDuration duration,
+  }) async {
+    await Future.delayed(_latency);
+    var saved = true;
+    _update(appointmentId, (a) {
+      final options = [
+        for (final t in times) a.timeOptions.where((o) => o.value == t).firstOrNull ?? TimeOption(id: 't-${t.millisecondsSinceEpoch}', value: t),
+      ];
+      // 서버와 같게: 표가 남아 있으면 설정은 바꾸지 않고, 바꿔 저장하면 진행 시간을 지금부터 다시 센다.
+      final changed = !a.timeVoteSettings.sameAs(settings) || a.timeVoteDuration != duration;
+      saved = !changed || options.every((o) => o.voteCount == 0);
+      final now = DateTime.now();
+      return a.copyWith(
+        timeOptions: options,
+        timeVoteSettings: saved ? settings : null,
+        timeVoteDuration: saved ? duration : null,
+        timeVoteStartedAt: saved && changed ? now : null,
+        timeVoteEndsAt: saved && changed ? now.add(duration.duration) : null,
+      );
+    });
+    return saved;
+  }
+
+  @override
+  Future<bool> editPlaceVote(
+    String appointmentId, {
+    required List<Place> places,
+    required VoteSettings settings,
+    required VoteDuration duration,
+  }) async {
+    await Future.delayed(_latency);
+    var saved = true;
+    _update(appointmentId, (a) {
+      final options = [
+        for (final (i, p) in places.indexed)
+          a.placeOptions.where((o) => o.value.name == p.name).firstOrNull ?? PlaceOption(id: 'p$i-${p.name.hashCode}', value: p),
+      ];
+      final changed = !a.placeVoteSettings.sameAs(settings) || a.placeVoteDuration != duration;
+      saved = !changed || options.every((o) => o.voteCount == 0);
+      final now = DateTime.now();
+      return a.copyWith(
+        placeOptions: options,
+        placeVoteSettings: saved ? settings : null,
+        placeVoteDuration: saved ? duration : null,
+        placeVoteStartedAt: saved && changed ? now : null,
+        placeVoteEndsAt: saved && changed ? now.add(duration.duration) : null,
+      );
+    });
+    return saved;
   }
 
   @override
@@ -246,6 +310,14 @@ class MockAppointmentRepository extends AppointmentRepository {
           penaltyAgreedIds: [me.id],
         ));
   }
+
+  /// 목업은 메모리에 있는 값이 늘 최신이라 다시 받아올 것이 없다.
+  @override
+  Future<void> refreshVotes(String appointmentId) async {}
+
+  /// 목업은 디자인 시안과 같은 흐림 28°C.
+  @override
+  Future<({double temperature, int code})?> weatherOf(String appointmentId) async => (temperature: 28.0, code: 3);
 
   @override
   Future<void> confirm(String appointmentId) async {
@@ -291,10 +363,18 @@ class MockAppointmentRepository extends AppointmentRepository {
               placeVoteClosed: local.placeVoteClosed,
               timeVoteDuration: local.timeVoteDuration,
               placeVoteDuration: local.placeVoteDuration,
+              timeVoteStartedAt: local.timeVoteStartedAt,
+              timeVoteEndsAt: local.timeVoteEndsAt,
+              placeVoteStartedAt: local.placeVoteStartedAt,
+              placeVoteEndsAt: local.placeVoteEndsAt,
             );
     }
     notifyListeners();
   }
+
+  /// 서버에서 받은 값으로 약속 하나를 바꾼다. [mergeServerAppointments]와 달리 앱에 있던 후보를 남기지 않는다.
+  @protected
+  void updateFromServer(String id, Appointment Function(Appointment) change) => _update(id, change);
 
   void _update(String id, Appointment Function(Appointment) change) {
     final current = _items[id];

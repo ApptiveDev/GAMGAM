@@ -5,6 +5,7 @@ import '../models/geo_point.dart';
 import '../models/participant.dart';
 import '../models/place.dart';
 import '../models/vote_option.dart';
+import '../models/vote_settings.dart';
 import 'mock_appointment_repository.dart';
 
 /// Spring Boot API를 읽는 기본 저장소입니다. 서버가 꺼져 있으면 목업 목록만 보여줍니다.
@@ -31,6 +32,181 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
       // 개발 중 서버가 꺼져 있어도 앱 화면은 계속 열리도록 한다.
     }
   }
+
+  @override
+  Future<void> refreshVotes(String appointmentId) async {
+    if (!isServerAppointment(appointmentId)) return;
+    try {
+      _applyVotes(appointmentId, await client.get('/api/v1/appointments/$appointmentId/votes') as Map<String, dynamic>);
+    } catch (_) {
+      // 받아오지 못하면 목록에서 읽어 둔 값을 그대로 보여준다.
+    }
+  }
+
+  @override
+  Future<({double temperature, int code})?> weatherOf(String appointmentId) async {
+    if (!isServerAppointment(appointmentId)) return super.weatherOf(appointmentId);
+    try {
+      final json = await client.get('/api/v1/appointments/$appointmentId/weather') as Map<String, dynamic>;
+      return (temperature: (json['temperatureCelsius'] as num).toDouble(), code: json['weatherCode'] as int);
+    } catch (_) {
+      // 서버 날씨 기능이 꺼져 있거나(503) 장소에 좌표가 없으면(400) 날씨를 보여주지 않는다.
+      return null;
+    }
+  }
+
+  @override
+  Future<void> closeTimeVote(String appointmentId) async {
+    if (!isServerAppointment(appointmentId)) return super.closeTimeVote(appointmentId);
+    _applyVotes(appointmentId, await client.post('/api/v1/appointments/$appointmentId/polls/TIME/close') as Map<String, dynamic>);
+  }
+
+  @override
+  Future<void> closePlaceVote(String appointmentId) async {
+    if (!isServerAppointment(appointmentId)) return super.closePlaceVote(appointmentId);
+    _applyVotes(appointmentId, await client.post('/api/v1/appointments/$appointmentId/polls/PLACE/close') as Map<String, dynamic>);
+  }
+
+  @override
+  Future<void> decideTime(String appointmentId, DateTime time) async {
+    if (!isServerAppointment(appointmentId)) return super.decideTime(appointmentId, time);
+    final existing = findById(appointmentId)?.timeOptions.where((o) => o.value == time).firstOrNull;
+    final id = existing?.id ??
+        await _addCandidate(appointmentId, 'time-candidates', {'time': time.toUtc().toIso8601String()}, 'timeOptions');
+    _applyConfirmed(appointmentId, await client.post('/api/v1/appointments/$appointmentId/confirm/time', {'candidateId': id}) as Map<String, dynamic>);
+  }
+
+  @override
+  Future<void> decidePlace(String appointmentId, Place place) async {
+    if (!isServerAppointment(appointmentId)) return super.decidePlace(appointmentId, place);
+    final existing = findById(appointmentId)?.placeOptions.where((o) => _samePlace(o.value, place)).firstOrNull;
+    final id = existing?.id ?? await _addCandidate(appointmentId, 'place-candidates', _placeJson(place), 'placeOptions');
+    _applyConfirmed(appointmentId, await client.post('/api/v1/appointments/$appointmentId/confirm/place', {'candidateId': id}) as Map<String, dynamic>);
+  }
+
+  @override
+  Future<bool> editTimeVote(
+    String appointmentId, {
+    required List<DateTime> times,
+    required VoteSettings settings,
+    required VoteDuration duration,
+  }) async {
+    if (!isServerAppointment(appointmentId)) {
+      return super.editTimeVote(appointmentId, times: times, settings: settings, duration: duration);
+    }
+    final a = findById(appointmentId)!;
+    final path = '/api/v1/appointments/$appointmentId/time-candidates';
+    // 시간을 고친 후보는 "옛 후보 삭제 + 새 후보 추가"가 된다. 서버도 고친 후보의 표는 취소하므로 결과가 같다.
+    for (final o in a.timeOptions.where((o) => !times.contains(o.value))) {
+      await client.delete('$path/${o.id}');
+    }
+    for (final t in times.where((t) => !a.timeOptions.any((o) => o.value == t))) {
+      await client.post(path, {'time': t.toUtc().toIso8601String()});
+    }
+    final saved = await _savePoll(appointmentId, 'TIME', changed: !a.timeVoteSettings.sameAs(settings) || a.timeVoteDuration != duration, settings, duration);
+    await refreshVotes(appointmentId);
+    return saved;
+  }
+
+  @override
+  Future<bool> editPlaceVote(
+    String appointmentId, {
+    required List<Place> places,
+    required VoteSettings settings,
+    required VoteDuration duration,
+  }) async {
+    if (!isServerAppointment(appointmentId)) {
+      return super.editPlaceVote(appointmentId, places: places, settings: settings, duration: duration);
+    }
+    final a = findById(appointmentId)!;
+    final path = '/api/v1/appointments/$appointmentId/place-candidates';
+    for (final o in a.placeOptions.where((o) => !places.any((p) => _samePlace(p, o.value)))) {
+      await client.delete('$path/${o.id}');
+    }
+    for (final p in places.where((p) => !a.placeOptions.any((o) => _samePlace(p, o.value)))) {
+      await client.post(path, _placeJson(p));
+    }
+    final saved = await _savePoll(appointmentId, 'PLACE', changed: !a.placeVoteSettings.sameAs(settings) || a.placeVoteDuration != duration, settings, duration);
+    await refreshVotes(appointmentId);
+    return saved;
+  }
+
+  /// 투표 설정이 바뀌었으면 저장한다. 서버는 저장한 때부터 진행 시간을 다시 센다.
+  /// 이미 표가 있으면 서버가 409로 거절해서 false.
+  Future<bool> _savePoll(String appointmentId, String type, VoteSettings settings, VoteDuration duration, {required bool changed}) async {
+    if (!changed) return true;
+    try {
+      await client.put('/api/v1/appointments/$appointmentId/polls/$type', {
+        'multipleSelection': settings.multiple,
+        'anonymous': settings.anonymous,
+        'allowAddingOptions': settings.allowAdd,
+        'durationMinutes': duration.duration.inMinutes,
+      });
+      return true;
+    } on ApiException catch (e) {
+      if (e.statusCode == 409) return false;
+      rethrow;
+    }
+  }
+
+  /// 서버 중복 기준과 같게 이름과 좌표가 모두 같아야 같은 장소다. "스타벅스" 여러 지점을 가린다.
+  bool _samePlace(Place a, Place b) =>
+      a.name == b.name && a.location?.latitude == b.location?.latitude && a.location?.longitude == b.location?.longitude;
+
+  /// 후보를 추가하고 새로 생긴 후보 id를 돌려준다. 응답은 후보 전체 목록이라 추가 전과 비교해 찾는다.
+  Future<String> _addCandidate(String appointmentId, String path, Map<String, dynamic> body, String optionsKey) async {
+    final a = findById(appointmentId)!;
+    final before = {...a.timeOptions.map((o) => o.id), ...a.placeOptions.map((o) => o.id)};
+    final json = await client.post('/api/v1/appointments/$appointmentId/$path', body) as Map<String, dynamic>;
+    _applyVotes(appointmentId, json);
+    return (json[optionsKey] as List<dynamic>)
+        .map((o) => (o as Map<String, dynamic>)['candidateId'] as String)
+        .firstWhere((id) => !before.contains(id));
+  }
+
+  /// 확정 응답(`AppointmentResponse`)에서 확정된 시간·장소와 약속 상태만 반영한다.
+  void _applyConfirmed(String appointmentId, Map<String, dynamic> json) {
+    final server = _fromJson(json);
+    updateFromServer(
+      appointmentId,
+      (a) => a.copyWith(status: server.status, confirmedTime: server.confirmedTime, confirmedPlace: server.confirmedPlace),
+    );
+  }
+
+  /// 투표 현황 응답(`AppointmentVotingResponse`)을 약속에 반영한다. 조회·종료 API가 같은 모양으로 돌려준다.
+  void _applyVotes(String appointmentId, Map<String, dynamic> json) {
+    final timePoll = json['timePoll'] as Map<String, dynamic>?;
+    final placePoll = json['placePoll'] as Map<String, dynamic>?;
+    final timeOptions = (json['timeOptions'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+    final placeOptions = (json['placeOptions'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+    updateFromServer(
+      appointmentId,
+      (a) => a.copyWith(
+        status: _status(json['status'] as String),
+        timeOptions: [
+          for (final o in timeOptions)
+            TimeOption(id: o['candidateId'] as String, value: DateTime.parse(o['time'] as String).toLocal(), voterIds: _userIds(o['voterIds'])),
+        ],
+        placeOptions: [
+          for (final o in placeOptions)
+            PlaceOption(id: o['candidateId'] as String, value: _place(o['place'] as Map<String, dynamic>), voterIds: _userIds(o['voterIds'])),
+        ],
+        timeVoteSettings: timePoll == null ? null : _settings(timePoll),
+        placeVoteSettings: placePoll == null ? null : _settings(placePoll),
+        // 종료됐지만 아직 확정 전(CLOSED)이면 "확정대기 중"으로 보여준다.
+        timeVoteClosed: timePoll == null ? null : timePoll['state'] == 'CLOSED',
+        placeVoteClosed: placePoll == null ? null : placePoll['state'] == 'CLOSED',
+        timeVoteDuration: timePoll == null ? null : _duration(timePoll),
+        placeVoteDuration: placePoll == null ? null : _duration(placePoll),
+        timeVoteStartedAt: _instant(timePoll?['startedAt']),
+        timeVoteEndsAt: _instant(timePoll?['endsAt']),
+        placeVoteStartedAt: _instant(placePoll?['startedAt']),
+        placeVoteEndsAt: _instant(placePoll?['endsAt']),
+      ),
+    );
+  }
+
+  DateTime? _instant(Object? json) => json == null ? null : DateTime.parse(json as String).toLocal();
 
   @override
   Future<Appointment> create({
@@ -62,14 +238,42 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
         'name': place.name,
         'latitude': place.location?.latitude,
         'longitude': place.location?.longitude,
+        if (place.address.isNotEmpty) 'address': place.address,
+        if (place.category.isNotEmpty) 'category': place.category,
+        'providerId': place.providerId,
+        'mapUrl': place.mapUrl,
       };
 
   /// 서버 user id 중 로그인한 나는 앱의 [me]로 바꿔 넣는다. 화면은 [me]의 id로 나를 찾는다.
   String _localId(String serverUserId) => serverUserId == client.user?.id ? me.id : serverUserId;
 
+  List<String> _userIds(Object? json) => [for (final id in json as List<dynamic>? ?? []) _localId(id as String)];
+
+  /// 후보별 투표자. 서버는 `{candidateId: [userId]}`로 주고, 익명 투표면 빈 객체다.
+  Map<String, List<String>> _voters(Object? json) => {
+        for (final MapEntry(:key, :value) in (json as Map<String, dynamic>? ?? {}).entries) key: _userIds(value),
+      };
+
+  VoteSettings _settings(Map<String, dynamic> poll) => VoteSettings(
+        multiple: poll['multipleSelection'] as bool? ?? false,
+        anonymous: poll['anonymous'] as bool? ?? false,
+        allowAdd: poll['allowAddingOptions'] as bool? ?? true,
+      );
+
+  /// 설정을 저장한 시각과 마감 시각의 차이. 설정 전이거나 고를 수 있는 값이 아니면 null.
+  VoteDuration? _duration(Map<String, dynamic> poll) {
+    final startedAt = poll['startedAt'] as String?;
+    final endsAt = poll['endsAt'] as String?;
+    if (startedAt == null || endsAt == null) return null;
+    final length = DateTime.parse(endsAt).difference(DateTime.parse(startedAt));
+    return VoteDuration.values.where((d) => d.duration == length).firstOrNull;
+  }
+
   Appointment _fromJson(Map<String, dynamic> json) {
-    final candidatesTime = (json['candidatesTime'] as List<dynamic>? ?? []).cast<String>();
+    final candidatesTime = (json['candidatesTime'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
     final candidatesPlace = (json['candidatesPlace'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+    final timeVoters = _voters(json['timeVotes']);
+    final placeVoters = _voters(json['placeVotes']);
     final members = (json['members'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
     final others = [
       for (final m in members)
@@ -84,13 +288,22 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
       inviteCode: json['inviteCode'] as String? ?? json['id'] as String,
       participants: [me, ...others],
       status: _status(json['status'] as String),
+      // 후보 id는 서버가 준 candidateId를 그대로 쓴다. 수정·삭제·확정 API가 이 id를 받는다.
       timeOptions: [
-        for (final (index, value) in candidatesTime.indexed)
-          TimeOption(id: 't$index', value: DateTime.parse(value).toLocal()),
+        for (final c in candidatesTime)
+          TimeOption(
+            id: c['candidateId'] as String,
+            value: DateTime.parse(c['time'] as String).toLocal(),
+            voterIds: timeVoters[c['candidateId']] ?? const [],
+          ),
       ],
       placeOptions: [
-        for (final (index, value) in candidatesPlace.indexed)
-          PlaceOption(id: 'p$index', value: _place(value)),
+        for (final c in candidatesPlace)
+          PlaceOption(
+            id: c['candidateId'] as String,
+            value: _place(c['place'] as Map<String, dynamic>),
+            voterIds: placeVoters[c['candidateId']] ?? const [],
+          ),
       ],
       confirmedTime: json['confirmedTime'] == null ? null : DateTime.parse(json['confirmedTime'] as String).toLocal(),
       confirmedPlace: json['confirmedPlace'] == null ? null : _place(json['confirmedPlace'] as Map<String, dynamic>),
@@ -103,6 +316,10 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
     return Place(
       name: json['name'] as String,
       location: latitude == null || longitude == null ? null : GeoPoint(latitude.toDouble(), longitude.toDouble()),
+      address: json['address'] as String? ?? '',
+      category: json['category'] as String? ?? '',
+      providerId: json['providerId'] as String?,
+      mapUrl: json['mapUrl'] as String?,
     );
   }
 

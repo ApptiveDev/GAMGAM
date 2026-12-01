@@ -21,12 +21,13 @@ class ConfirmOption<T> {
 
 /// 확정하기 페이지를 연다. 확정 버튼을 누르면 고른 값, 뒤로 가면 null. (Figma 1720:17857 · 선택해제 1720:17980)
 /// 처음엔 1위 후보를 골라 둔다. [onDirect]로 "다른 … 직접 정하기"를 하면 그 값이 새 줄로 들어가고 골라진다.
+/// [onDirect]를 넘기지 않으면 "직접 정하기"를 숨긴다. 서버는 투표가 마감되면 약속장도 후보를 더할 수 없다(API 명세).
 Future<T?> openConfirmPage<T>(
   BuildContext context, {
   required List<ConfirmOption<T>> options,
   required int participantCount,
-  required String directLabel,
-  required Future<ConfirmOption<T>?> Function(BuildContext context) onDirect,
+  String directLabel = '',
+  Future<ConfirmOption<T>?> Function(BuildContext context)? onDirect,
   bool Function(T a, T b)? same,
 }) =>
     Navigator.of(context).push<T>(MaterialPageRoute(
@@ -44,15 +45,17 @@ class ConfirmPage<T> extends StatefulWidget {
     super.key,
     required this.options,
     required this.participantCount,
-    required this.directLabel,
-    required this.onDirect,
+    this.directLabel = '',
+    this.onDirect,
     this.same,
   });
 
   final List<ConfirmOption<T>> options;
   final int participantCount;
   final String directLabel;
-  final Future<ConfirmOption<T>?> Function(BuildContext context) onDirect;
+
+  /// 비우면 "직접 정하기"를 숨긴다.
+  final Future<ConfirmOption<T>?> Function(BuildContext context)? onDirect;
 
   /// 같은 후보인지. 비우면 ==.
   final bool Function(T a, T b)? same;
@@ -96,21 +99,22 @@ class _ConfirmPageState<T> extends State<ConfirmPage<T>> {
                   // 고른 줄을 다시 누르면 선택을 푼다(Figma 선택해제).
                   onTap: () => setState(() => _picked = identical(o, picked) ? null : o),
                 ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: GestureDetector(
-                  onTap: _direct,
-                  behavior: HitTestBehavior.opaque,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 20),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      const GamIcon('ic_plus_24', size: 24),
-                      const SizedBox(width: 8),
-                      Text(widget.directLabel, style: GamText.body14.copyWith(color: GamColors.text600)),
-                    ]),
+              if (widget.onDirect != null)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: GestureDetector(
+                    onTap: _direct,
+                    behavior: HitTestBehavior.opaque,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 20),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        const GamIcon('ic_plus_24', size: 24),
+                        const SizedBox(width: 8),
+                        Text(widget.directLabel, style: GamText.body14.copyWith(color: GamColors.text600)),
+                      ]),
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         ),
@@ -123,7 +127,7 @@ class _ConfirmPageState<T> extends State<ConfirmPage<T>> {
   }
 
   Future<void> _direct() async {
-    final added = await widget.onDirect(context);
+    final added = await widget.onDirect!(context);
     if (added == null || !mounted) return;
     setState(() {
       final isSame = widget.same ?? (T a, T b) => a == b;

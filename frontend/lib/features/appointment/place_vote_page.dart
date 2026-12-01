@@ -5,6 +5,7 @@ import '../../core/theme/gam_text.dart';
 import '../../core/widgets/gam/pink_frame.dart';
 import '../../data/models/place.dart';
 import '../../data/models/vote_settings.dart';
+import '../place_map/place_map_page.dart';
 import 'place_picker_page.dart';
 import 'widgets/time_pick_parts.dart';
 import 'widgets/vote_settings_parts.dart';
@@ -20,9 +21,10 @@ class PlaceVoteDraft {
 }
 
 /// 장소 "투표로 정하기" 페이지를 연다. 닫으면 null.
-/// 초기값을 넘기면 그 상태로 시작한다(약속 수정에서 재사용).
+/// 초기값과 [title]을 넘기면 그 상태로 시작한다(약속 수정에서 "장소 수정하기"로 재사용).
 Future<PlaceVoteDraft?> openPlaceVotePage(
   BuildContext context, {
+  String title = '장소 정하기',
   List<Place> initialPlaces = const [],
   VoteSettings initialSettings = const VoteSettings(),
   VoteDuration initialDuration = VoteDuration.min30,
@@ -31,6 +33,7 @@ Future<PlaceVoteDraft?> openPlaceVotePage(
     Navigator.of(context).push<PlaceVoteDraft>(MaterialPageRoute(
       fullscreenDialog: true,
       builder: (_) => PlaceVotePage(
+        title: title,
         initialPlaces: initialPlaces,
         initialSettings: initialSettings,
         initialDuration: initialDuration,
@@ -43,12 +46,14 @@ Future<PlaceVoteDraft?> openPlaceVotePage(
 class PlaceVotePage extends StatefulWidget {
   const PlaceVotePage({
     super.key,
+    this.title = '장소 정하기',
     this.initialPlaces = const [],
     this.initialSettings = const VoteSettings(),
     this.initialDuration = VoteDuration.min30,
     this.onRecommend,
   });
 
+  final String title;
   final List<Place> initialPlaces;
   final VoteSettings initialSettings;
   final VoteDuration initialDuration;
@@ -119,7 +124,7 @@ class _PlaceVotePageState extends State<PlaceVotePage> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 17),
               child: PickHeader(
-                title: '장소 정하기',
+                title: widget.title,
                 onClose: () => Navigator.of(context).pop(),
                 onDone: _canDone ? _done : null,
               ),
@@ -262,6 +267,20 @@ class _CandidateRowState extends State<_CandidateRow> {
 
   bool get _editing => _opening || c.focus.hasFocus || c.name.isEmpty;
 
+  /// "지도": 지도에서 고른 장소로 이 후보를 바꾼다.
+  /// 지도로 넘어가며 글자 칸 포커스가 빠져도 빈 줄로 지워지지 않게 다녀오는 동안 [_opening]을 켜 둔다.
+  Future<void> _fromMap() async {
+    _opening = true;
+    final place = await openPlaceMapPage(context, initial: c.place);
+    if (!mounted) return;
+    _opening = false;
+    if (place != null) {
+      c.place = place;
+      c.text.text = place.name;
+    }
+    widget.onChanged();
+  }
+
   @override
   Widget build(BuildContext context) {
     final editing = _editing;
@@ -282,9 +301,13 @@ class _CandidateRowState extends State<_CandidateRow> {
               ),
             ),
             const SizedBox(width: 8),
-            GestureDetector(
-              onTap: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('지도는 준비 중이에요'))),
-              child: Text('지도', style: _medium(13, editing ? GamColors.text900 : GamColors.text400)),
+            // 글자 칸 밖을 누르면 그 순간 포커스가 빠져 빈 줄이 지워지므로, "지도"는 글자 칸과 같은 영역으로 묶는다.
+            // 칩만 보일 때(이미 고른 장소)는 디자인처럼 회색으로 꺼 둔다. 바꾸려면 칩을 눌러 고치기 시작한다.
+            TextFieldTapRegion(
+              child: GestureDetector(
+                onTap: editing ? _fromMap : null,
+                child: Text('지도', style: _medium(13, editing ? GamColors.text900 : GamColors.text400)),
+              ),
             ),
           ]),
         ),
