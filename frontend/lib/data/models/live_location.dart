@@ -76,6 +76,17 @@ class LiveParticipant {
   bool get visibleOnMap =>
       position != null && (status == LiveStatus.moving || (status == LiveStatus.notDeparted && shareLevel == ShareLevel.close));
 
+  /// 위치만 바꾼다. 서버가 좌표를 숨기면 null로 지워야 하는데 [copyWith]로는 null을 넣을 수 없어서 따로 둔다.
+  LiveParticipant withPosition(GeoPoint? position) => LiveParticipant(
+        participant: participant,
+        shareLevel: shareLevel,
+        transport: transport,
+        departed: departed,
+        position: position,
+        etaMinutes: etaMinutes,
+        arrivedAt: arrivedAt,
+      );
+
   LiveParticipant copyWith({
     Transport? transport,
     ShareLevel? shareLevel,

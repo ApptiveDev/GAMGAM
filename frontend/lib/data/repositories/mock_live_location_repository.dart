@@ -64,14 +64,20 @@ class MockLiveLocationRepository extends LiveLocationRepository {
     sim?.timer = null;
   }
 
-  void applyServerPositions(String appointmentId, Map<String, GeoPoint> positions) {
+  /// 서버 지도 응답의 친구 위치를 반영한다.
+  /// 응답에 없거나 좌표가 null인 친구(BASIC·OFF·60초 넘게 갱신 없음)는 마지막 위치가 남지 않게 지도에서 지운다.
+  /// 내 위치는 기기 GPS로 따로 넣으므로 건드리지 않는다.
+  void applyServerPositions(String appointmentId, Map<String, GeoPoint?> positions) {
     final sim = _sims[appointmentId];
     if (sim == null) return;
     sim.session = sim.session.copyWith(participants: [
       for (final participant in sim.session.participants)
-        positions.containsKey(participant.id)
-            ? participant.copyWith(position: positions[participant.id], departed: true, shareLevel: ShareLevel.close)
-            : participant,
+        if (participant.id == _meId)
+          participant
+        else if (positions[participant.id] case final position?)
+          participant.withPosition(position).copyWith(departed: true, shareLevel: ShareLevel.close)
+        else
+          participant.withPosition(null),
     ]);
     notifyListeners();
   }
