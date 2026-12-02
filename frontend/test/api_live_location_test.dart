@@ -7,9 +7,11 @@ import 'package:gamgam/data/models/decision_template.dart';
 import 'package:gamgam/data/models/geo_point.dart';
 import 'package:gamgam/data/models/live_location.dart';
 import 'package:gamgam/data/models/participant.dart';
+import 'package:gamgam/data/models/place.dart';
 import 'package:gamgam/data/repositories/api_live_location_repository.dart';
 import 'package:gamgam/data/repositories/mock_appointment_repository.dart';
 import 'package:gamgam/data/repositories/mock_live_location_repository.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -132,5 +134,103 @@ void main() {
     expect(after.byId(hidden.id)!.position, isNull);
     expect(after.byId(missing.id)!.position, isNull);
     expect(after.byId(appointments.me.id)!.position, before.byId(appointments.me.id)!.position);
+  });
+
+  group('내 상태 신고 (GPS로 대신 PUT /attendance/me)', () {
+    const destination = GeoPoint(37.5572, 126.9245);
+    final atDestination = Appointment(
+      id: 'a1',
+      name: '토요일 등산',
+      template: DecisionTemplate.hostDecides,
+      hostId: 'me-local',
+      inviteCode: 'A1',
+      status: AppointmentStatus.confirmed,
+      confirmedTime: DateTime.now().add(const Duration(minutes: 20)),
+      confirmedPlace: const Place(name: '홍대입구역', location: destination),
+      participants: const [Participant(id: 'me-local', name: '예은'), Participant(id: 'u-2', name: '도윤')],
+    );
+
+    Position at(double latitude, double longitude) => Position(
+          latitude: latitude,
+          longitude: longitude,
+          timestamp: DateTime.now(),
+          accuracy: 5,
+          altitude: 0,
+          altitudeAccuracy: 0,
+          heading: 0,
+          headingAccuracy: 0,
+          speed: 1.2,
+          speedAccuracy: 0,
+        );
+
+    /// [myState]는 서버 도착 현황에 있는 내 상태. 위치는 [moveTo]로 바꾸고 [ApiLiveLocationRepository.syncNow]로 한 번씩 돌린다.
+    /// 내 상태 신고 요청만 "state transport eta message" 꼴로 [reports]에 남긴다.
+    Future<(ApiLiveLocationRepository, void Function(Position))> start(List<String> reports, {String myState = 'NOT_DEPARTED'}) async {
+      var position = at(destination.latitude - 0.009, destination.longitude); // 목적지에서 약 1km 남쪽
+      http.Response ok(Object? data) =>
+          http.Response.bytes(utf8.encode(jsonEncode({'success': true, 'data': data})), 200, headers: {'content-type': 'application/json'});
+      final client = ApiClient(
+        client: MockClient((request) async {
+          if (request.url.path == '/api/v1/auth/login') {
+            return ok({
+              'accessToken': 'token',
+              'user': {'id': 'u-me', 'name': '예은'},
+            });
+          }
+          if (request.url.path.endsWith('/attendance/me')) {
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            reports.add('${body['state']} ${body['transport']} ${body['etaMinutes']} ${body['statusMessage']}');
+          }
+          return ok({
+            'participants': [
+              {'id': 'u-me', 'state': myState, 'statusMessage': '곧 가요', 'sharingEnabled': true},
+            ],
+          });
+        }),
+      );
+      await client.login('a@gamgam.dev', 'password1');
+      final live = ApiLiveLocationRepository(
+        meId: 'me-local',
+        client: client,
+        isServerAppointment: (_) => true,
+        locate: () async => position,
+      );
+      addTearDown(live.dispose);
+      live.start(atDestination);
+      await pumpEventQueue();
+      return (live, (Position next) => position = next);
+    }
+
+    test('100m 넘게 움직이면 이동 중, 목적지 50m 안이면 도착을 한 번만 신고한다', () async {
+      final reports = <String>[];
+      final (live, moveTo) = await start(reports);
+      expect(reports, isEmpty, reason: '처음 위치에서는 출발 전이라 신고하지 않는다');
+      expect(live.session('a1')!.byId('me-local')!.departed, isFalse);
+
+      moveTo(at(destination.latitude - 0.0075, destination.longitude)); // 처음 위치에서 약 170m
+      await live.syncNow('a1');
+      expect(reports.single, startsWith('EN_ROUTE WALK '));
+      expect(reports.single, endsWith(' 곧 가요'), reason: '서버가 메시지를 덮어쓰므로 받아 둔 메시지를 같이 보낸다');
+      expect(live.session('a1')!.byId('me-local')!.departed, isTrue);
+
+      await live.syncNow('a1');
+      expect(reports, hasLength(1), reason: '30초 안에는 같은 상태를 다시 보내지 않는다');
+
+      moveTo(at(destination.latitude + 0.0002, destination.longitude)); // 목적지에서 약 22m
+      await live.syncNow('a1');
+      expect(reports.last, 'ARRIVED null null 곧 가요');
+
+      await live.syncNow('a1');
+      expect(reports, hasLength(2), reason: '도착 뒤에는 더 보내지 않는다');
+    });
+
+    test('앱을 다시 켜도 서버에 이미 도착이면 이동 중으로 되돌리지 않는다', () async {
+      final reports = <String>[];
+      final (live, moveTo) = await start(reports, myState: 'ARRIVED');
+
+      moveTo(at(destination.latitude - 0.0075, destination.longitude));
+      await live.syncNow('a1');
+      expect(reports, isEmpty);
+    });
   });
 }

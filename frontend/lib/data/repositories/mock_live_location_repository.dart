@@ -110,10 +110,11 @@ class MockLiveLocationRepository extends LiveLocationRepository {
     notifyListeners();
   }
 
-  void setMeasuredLocation(String appointmentId, String participantId, GeoPoint position, Transport transport, int etaMinutes) {
+  /// 기기 GPS로 잰 위치. [departed]를 주지 않으면 위치가 잡힌 것만으로 출발한 것으로 본다(목업 GPS 데모).
+  void setMeasuredLocation(String appointmentId, String participantId, GeoPoint position, Transport transport, int etaMinutes, {bool departed = true}) {
     final sim = _sims[appointmentId];
     if (sim == null) return;
-    sim.session = sim.session.copyWith(participants: [for (final participant in sim.session.participants) participant.id == participantId ? participant.copyWith(position: position, transport: transport, departed: true, etaMinutes: etaMinutes) : participant]);
+    sim.session = sim.session.copyWith(participants: [for (final participant in sim.session.participants) participant.id == participantId ? participant.copyWith(position: position, transport: transport, departed: departed, etaMinutes: etaMinutes) : participant]);
     notifyListeners();
   }
 
