@@ -23,6 +23,7 @@ import '../../data/repositories/appointment_repository.dart';
 import '../../data/repositories/live_location_repository.dart';
 import '../live_map/open_live_map.dart';
 import 'confirm_page.dart';
+import 'vote_messages.dart';
 import 'place_vote_page.dart';
 import 'time_vote_page.dart';
 import 'widgets/arrival_row.dart';
@@ -227,12 +228,12 @@ class _AppointmentPageState extends State<AppointmentPage> {
         _pickedTimes.add(id);
       }),
       onVote: () {
-        repo.voteTimes(a.id, {..._pickedTimes});
+        _send(() => repo.voteTimes(a.id, {..._pickedTimes}));
         setState(_pickedTimes.clear);
       },
       onAdd: a.canAddTimeOption(me) ? () => _addTimeOption(a) : null,
       onClose: host ? () => _close(a, time: true) : null,
-      onRevote: () => repo.clearMyTimeVotes(a.id),
+      onRevote: () => _send(() => repo.clearMyTimeVotes(a.id)),
       pendingVoters: a.pendingVotersOf(a.timeOptions),
       participantCount: a.participants.length,
     );
@@ -265,12 +266,12 @@ class _AppointmentPageState extends State<AppointmentPage> {
       selected: {if (_pickedPlace != null) _pickedPlace!},
       onSelect: (id) => setState(() => _pickedPlace = id),
       onVote: () {
-        repo.votePlace(a.id, _pickedPlace!);
+        _send(() => repo.votePlace(a.id, _pickedPlace!));
         setState(() => _pickedPlace = null);
       },
       onAdd: a.canAddPlaceOption(me) ? () => _addPlaceOption(a) : null,
       onClose: host ? () => _close(a, time: false) : null,
-      onRevote: () => repo.clearMyPlaceVotes(a.id),
+      onRevote: () => _send(() => repo.clearMyPlaceVotes(a.id)),
       pendingVoters: a.pendingVotersOf(a.placeOptions),
       participantCount: a.participants.length,
     );
@@ -328,7 +329,7 @@ class _AppointmentPageState extends State<AppointmentPage> {
         if (time != null) await _decide(() => repo.decideTime(a.id, time));
       case DecideMethod.vote:
         final draft = await openTimeVotePage(context, initialDuration: a.timeVoteDuration);
-        if (draft != null) await repo.startTimeVote(a.id, times: draft.times, settings: draft.settings, duration: draft.duration);
+        if (draft != null) await _send(() => repo.startTimeVote(a.id, times: draft.times, settings: draft.settings, duration: draft.duration));
     }
   }
 
@@ -337,7 +338,18 @@ class _AppointmentPageState extends State<AppointmentPage> {
     final last = a.timeOptions.lastOrNull?.value;
     final time = await showDecideTimeSheet(context, title: '항목 추가', initial: last?.add(const Duration(days: 1)));
     if (time == null || !mounted) return;
-    await context.read<AppointmentRepository>().addTimeOption(a.id, time);
+    await _send(() => context.read<AppointmentRepository>().addTimeOption(a.id, time));
+  }
+
+  /// 투표하기·후보 추가·투표 시작을 서버에 보낸다. 거절되면(마감·권한·중복 등) 이유를 띄우고 false.
+  Future<bool> _send(Future<void> Function() run) async {
+    try {
+      await run();
+      return true;
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(voteErrorMessage(e))));
+      return false;
+    }
   }
 
   /// 장소 정하기. 시간과 같이 약속장은 바로 정하기/투표로 정하기 중 고르고, 참여자는 투표로만 정한다.
@@ -351,7 +363,7 @@ class _AppointmentPageState extends State<AppointmentPage> {
         if (place != null) await _decide(() => repo.decidePlace(a.id, place));
       case DecideMethod.vote:
         final draft = await openPlaceVotePage(context, initialDuration: a.placeVoteDuration);
-        if (draft != null) await repo.startPlaceVote(a.id, places: draft.places, settings: draft.settings, duration: draft.duration);
+        if (draft != null) await _send(() => repo.startPlaceVote(a.id, places: draft.places, settings: draft.settings, duration: draft.duration));
     }
   }
 
@@ -368,8 +380,7 @@ class _AppointmentPageState extends State<AppointmentPage> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('이 투표는 약속장만 후보를 추가할 수 있어요')));
       return;
     }
-    await context.read<AppointmentRepository>().addPlaceOption(a.id, place);
-    if (!mounted) return;
+    if (!await _send(() => repo.addPlaceOption(a.id, place)) || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${place.name}을(를) 후보에 올렸어요')));
   }
 

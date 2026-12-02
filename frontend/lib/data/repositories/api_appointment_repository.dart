@@ -55,6 +55,86 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
     }
   }
 
+  /// 투표하기·다시 투표하기(`PUT /votes/{type}`). 고른 후보로 내 선택을 통째로 바꾸고, 빈 목록이면 내 표를 지운다.
+  /// 응답이 투표 현황 전체라 그대로 반영한다.
+  @override
+  Future<void> voteTimes(String appointmentId, Set<String> optionIds) async {
+    if (!isServerAppointment(appointmentId)) return super.voteTimes(appointmentId, optionIds);
+    await _vote(appointmentId, 'time', optionIds);
+  }
+
+  @override
+  Future<void> votePlace(String appointmentId, String optionId) async {
+    if (!isServerAppointment(appointmentId)) return super.votePlace(appointmentId, optionId);
+    await _vote(appointmentId, 'place', {optionId});
+  }
+
+  @override
+  Future<void> clearMyPlaceVotes(String appointmentId) async {
+    if (!isServerAppointment(appointmentId)) return super.clearMyPlaceVotes(appointmentId);
+    await _vote(appointmentId, 'place', const {});
+  }
+
+  // clearMyTimeVotes는 voteTimes(빈 목록)를 부르므로 따로 두지 않는다.
+
+  Future<void> _vote(String appointmentId, String type, Set<String> candidateIds) async => _applyVotes(
+        appointmentId,
+        await client.put('/api/v1/appointments/$appointmentId/votes/$type', {'candidateIds': [...candidateIds]}) as Map<String, dynamic>,
+      );
+
+  /// 투표 중 후보 하나 더하기(항목 추가·추천 장소 ⊕). 응답이 투표 현황 전체라 그대로 반영한다.
+  @override
+  Future<void> addTimeOption(String appointmentId, DateTime time) async {
+    if (!isServerAppointment(appointmentId)) return super.addTimeOption(appointmentId, time);
+    _applyVotes(appointmentId, await client.post('/api/v1/appointments/$appointmentId/time-candidates', _timeJson(time)) as Map<String, dynamic>);
+  }
+
+  @override
+  Future<void> addPlaceOption(String appointmentId, Place place) async {
+    if (!isServerAppointment(appointmentId)) return super.addPlaceOption(appointmentId, place);
+    _applyVotes(appointmentId, await client.post('/api/v1/appointments/$appointmentId/place-candidates', _placeJson(place)) as Map<String, dynamic>);
+  }
+
+  /// 투표로 정하기(✓). 후보를 하나씩 올린 뒤 투표 설정을 저장한다.
+  /// 서버는 설정을 저장한 때부터 진행 시간을 세고, 설정 전 투표는 기한이 없어서 기본값이라도 꼭 저장한다(API 명세).
+  @override
+  Future<void> startTimeVote(
+    String appointmentId, {
+    required List<DateTime> times,
+    required VoteSettings settings,
+    required VoteDuration duration,
+  }) async {
+    if (!isServerAppointment(appointmentId)) {
+      return super.startTimeVote(appointmentId, times: times, settings: settings, duration: duration);
+    }
+    final existing = findById(appointmentId)?.timeOptions.map((o) => o.value).toSet() ?? {};
+    for (final t in times.where((t) => !existing.contains(t))) {
+      await client.post('/api/v1/appointments/$appointmentId/time-candidates', _timeJson(t));
+    }
+    await _savePoll(appointmentId, 'TIME', settings, duration, changed: true);
+    await refreshVotes(appointmentId);
+  }
+
+  @override
+  Future<void> startPlaceVote(
+    String appointmentId, {
+    required List<Place> places,
+    required VoteSettings settings,
+    required VoteDuration duration,
+  }) async {
+    if (!isServerAppointment(appointmentId)) {
+      return super.startPlaceVote(appointmentId, places: places, settings: settings, duration: duration);
+    }
+    final existing = findById(appointmentId)?.placeOptions.map((o) => o.value).toList() ?? [];
+    for (final p in places.where((p) => !existing.any((e) => _samePlace(e, p)))) {
+      await client.post('/api/v1/appointments/$appointmentId/place-candidates', _placeJson(p));
+    }
+    await _savePoll(appointmentId, 'PLACE', settings, duration, changed: true);
+    await refreshVotes(appointmentId);
+  }
+
+  Map<String, dynamic> _timeJson(DateTime time) => {'time': time.toUtc().toIso8601String()};
+
   @override
   Future<void> closeTimeVote(String appointmentId) async {
     if (!isServerAppointment(appointmentId)) return super.closeTimeVote(appointmentId);
@@ -72,7 +152,7 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
     if (!isServerAppointment(appointmentId)) return super.decideTime(appointmentId, time);
     final existing = findById(appointmentId)?.timeOptions.where((o) => o.value == time).firstOrNull;
     final id = existing?.id ??
-        await _addCandidate(appointmentId, 'time-candidates', {'time': time.toUtc().toIso8601String()}, 'timeOptions');
+        await _addCandidate(appointmentId, 'time-candidates', _timeJson(time), 'timeOptions');
     _applyConfirmed(appointmentId, await client.post('/api/v1/appointments/$appointmentId/confirm/time', {'candidateId': id}) as Map<String, dynamic>);
   }
 
@@ -101,7 +181,7 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
       await client.delete('$path/${o.id}');
     }
     for (final t in times.where((t) => !a.timeOptions.any((o) => o.value == t))) {
-      await client.post(path, {'time': t.toUtc().toIso8601String()});
+      await client.post(path, _timeJson(t));
     }
     final saved = await _savePoll(appointmentId, 'TIME', changed: !a.timeVoteSettings.sameAs(settings) || a.timeVoteDuration != duration, settings, duration);
     await refreshVotes(appointmentId);
