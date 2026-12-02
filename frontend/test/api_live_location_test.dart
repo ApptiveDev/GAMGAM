@@ -8,6 +8,7 @@ import 'package:gamgam/data/models/geo_point.dart';
 import 'package:gamgam/data/models/live_location.dart';
 import 'package:gamgam/data/models/participant.dart';
 import 'package:gamgam/data/models/place.dart';
+import 'package:gamgam/data/models/poke_note.dart';
 import 'package:gamgam/data/repositories/api_live_location_repository.dart';
 import 'package:gamgam/data/repositories/mock_appointment_repository.dart';
 import 'package:gamgam/data/repositories/mock_live_location_repository.dart';
@@ -231,6 +232,90 @@ void main() {
       moveTo(at(destination.latitude - 0.0075, destination.longitude));
       await live.syncNow('a1');
       expect(reports, isEmpty);
+    });
+  });
+
+  group('콕 찌르기', () {
+    /// 콕 찌르기·알림함만 있는 가짜 서버. [cooldown]이면 콕 찌르기를 429로 거절한다.
+    /// [inbox]는 서버 알림함(최신순). 받은 요청은 [calls]에 남는다.
+    /// 지도 화면처럼 [start] 바로 다음에 받은 쪽지를 듣기 시작해 [received]에 모은다.
+    Future<ApiLiveLocationRepository> start(
+      List<String> calls, {
+      bool cooldown = false,
+      List<Map<String, dynamic>> inbox = const [],
+      List<Poke>? received,
+    }) async {
+      http.Response ok(Object? data) =>
+          http.Response.bytes(utf8.encode(jsonEncode({'success': true, 'data': data})), 200, headers: {'content-type': 'application/json'});
+      final client = ApiClient(
+        client: MockClient((request) async {
+          final path = request.url.path;
+          calls.add('${request.method} $path');
+          return switch (path) {
+            '/api/v1/auth/login' => ok({
+                'accessToken': 'token',
+                'user': {'id': 'u-me', 'name': '예은'},
+              }),
+            '/api/v1/notifications' => ok(inbox),
+            _ when path.endsWith('/poke') && cooldown =>
+              http.Response(jsonEncode({'success': false, 'code': 'POKE_COOLDOWN'}), 429),
+            _ => ok({'participants': <Object>[]}),
+          };
+        }),
+      );
+      await client.login('a@gamgam.dev', 'password1');
+      final live = ApiLiveLocationRepository(meId: 'me-local', client: client, isServerAppointment: (_) => true);
+      addTearDown(live.dispose);
+      live.start(appointment);
+      final sub = live.events('a1').listen((e) {
+        if (e case PokeReceived(:final poke)) received?.add(poke);
+      });
+      addTearDown(sub.cancel);
+      await pumpEventQueue();
+      return live;
+    }
+
+    const note = PokeNote(card: NoteCard.grid, text: '빨리 와');
+
+    test('보내면 서버에 콕 찌르기를 요청하고 쿨다운이 시작된다', () async {
+      final calls = <String>[];
+      final live = await start(calls);
+
+      await live.poke('a1', 'u-2', note);
+
+      expect(calls, contains('POST /api/v1/appointments/a1/members/u-2/poke'));
+      expect(live.pokeCooldownOf('a1', 'u-2'), greaterThan(const Duration(minutes: 4)));
+      expect(live.session('a1')!.pokeCounts['u-2'], 1);
+    });
+
+    test('서버가 쿨다운(429)으로 거절하면 보낸 횟수는 세지 않고 쿨다운만 따른다', () async {
+      final live = await start([], cooldown: true);
+
+      await live.poke('a1', 'u-2', note);
+
+      expect(live.pokeCooldownOf('a1', 'u-2'), greaterThan(Duration.zero));
+      expect(live.session('a1')!.pokeCounts['u-2'], isNull);
+    });
+
+    test('알림함의 안 읽은 콕 찌르기를 기본 쪽지로 한 번만 띄우고 읽음 처리한다', () async {
+      final calls = <String>[];
+      final received = <Poke>[];
+      final live = await start(calls, received: received, inbox: [
+        {'id': 'n2', 'appointmentId': 'a1', 'senderId': 'u-3', 'recipientId': 'u-me', 'readAt': null},
+        {'id': 'n1', 'appointmentId': 'a1', 'senderId': 'u-2', 'recipientId': 'u-me', 'readAt': null},
+        {'id': 'n0', 'appointmentId': 'other', 'senderId': 'u-2', 'recipientId': 'u-me', 'readAt': null},
+      ]);
+
+      // 다음 주기에도 같은 알림이 안 읽은 채로 오지만(읽음 처리가 늦어도) 다시 띄우지 않는다.
+      await live.syncNow('a1');
+      await pumpEventQueue();
+
+      // 쌓여 있으면 가장 최근(n2) 하나만 띄운다. 다른 약속(n0)은 건드리지 않는다.
+      expect(received.single.from.id, 'u-3');
+      expect(received.single.to.id, 'me-local');
+      expect(received.single.note.text, '어디쯤이야?');
+      expect(calls, containsAll(['PUT /api/v1/notifications/n2/read', 'PUT /api/v1/notifications/n1/read']));
+      expect(calls, isNot(contains('PUT /api/v1/notifications/n0/read')));
     });
   });
 }

@@ -93,6 +93,18 @@ class MockLiveLocationRepository extends LiveLocationRepository {
     notifyListeners();
   }
 
+  /// 친구가 나를 콕 찔렀다(서버 알림). 오늘 콕 찌르기 횟수를 세고 받은 쪽지를 띄운다.
+  @protected
+  void receivePoke(String appointmentId, String fromId, PokeNote note) {
+    final sim = _sims[appointmentId];
+    final from = sim?.session.byId(fromId);
+    final me = sim?.session.byId(_meId);
+    if (sim == null || from == null || me == null) return;
+    _countPoke(sim, _meId);
+    notifyListeners();
+    _controller(appointmentId).add(PokeReceived(Poke(from: from.participant, to: me.participant, note: note)));
+  }
+
   /// 서버가 알려준 콕 찌르기 쿨다운 끝나는 시각. null이면 지금 바로 찌를 수 있다.
   @protected
   void setPokeCooldown(String appointmentId, String targetId, DateTime? until) {

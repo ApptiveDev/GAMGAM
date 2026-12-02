@@ -8,11 +8,12 @@ import '../api/api_client.dart';
 import '../models/appointment.dart';
 import '../models/geo_point.dart';
 import '../models/live_location.dart';
+import '../models/poke_note.dart';
 import 'mock_live_location_repository.dart';
 
 /// 서버 약속은 위치 API(PUT /location, GET /map)와 도착 현황(GET /attendance)으로 그리고, 나머지는 목업 시뮬레이션을 쓴다.
 ///
-/// 서버가 아직 주지 않는 것: 친구의 공유 범위(BASIC·CLOSE 구분), 콕 찌르기 횟수.
+/// 서버가 아직 주지 않는 것: 친구의 공유 범위(BASIC·CLOSE 구분), 콕 찌르기 쪽지 내용·답장·횟수.
 class ApiLiveLocationRepository extends MockLiveLocationRepository {
   ApiLiveLocationRepository({
     super.meId,
@@ -45,6 +46,13 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
 
   /// 서버는 5분 넘게 갱신이 없는 ETA를 지우므로, 이동 중이면 이 간격으로 다시 신고한다.
   static const _etaRefresh = Duration(seconds: 30);
+
+  /// 서버 콕 찌르기에는 쪽지 내용(카드·문구·스티커)이 없다. 받은 쪽은 이 기본 쪽지로 보여준다.
+  /// (목업에서 친구가 나를 찌를 때와 같은 쪽지. 백엔드에 쪽지 내용 필드를 요청해 두었다)
+  static const _serverNote = PokeNote(card: NoteCard.heart, text: '어디쯤이야?');
+
+  /// 이미 띄운 콕 찌르기 알림. 읽음 처리가 실패해도 다시 띄우지 않는다.
+  final _seenPokes = <String>{};
 
   @override
   bool usesDeviceLocationFor(String appointmentId) => appointmentId == _gpsDemoId || isLiveFromServer(appointmentId);
@@ -89,6 +97,48 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
       applyAttendance(appointmentId, await _client.get('/api/v1/appointments/$appointmentId/attendance') as Map<String, dynamic>);
     } catch (_) {
       // 공유 시간(약속 30분 전 ~ 30분 후) 밖이거나 서버가 꺼져 있으면 다음 주기에 다시 시도한다.
+    }
+    await _syncPokes(appointmentId);
+  }
+
+  /// 콕 찌르기 보내기(`POST /members/{id}/poke`). 서버에는 쪽지 내용 없이 찔렀다는 사실만 간다.
+  /// 5분 쿨다운에 걸리면(429, 다른 기기에서 이미 찌름) 서버 쿨다운을 따른다.
+  @override
+  Future<void> poke(String appointmentId, String targetId, PokeNote note) async {
+    if (!isLiveFromServer(appointmentId)) return super.poke(appointmentId, targetId, note);
+    try {
+      await _client.post('/api/v1/appointments/$appointmentId/members/$targetId/poke');
+    } on ApiException catch (e) {
+      if (e.statusCode == 429) {
+        setPokeCooldown(appointmentId, targetId, DateTime.now().add(pokeCooldown));
+        notifyListeners();
+      }
+      return;
+    } catch (_) {
+      return;
+    }
+    // 쿨다운·오늘 콕 찌르기 횟수는 목업과 같이 센다. 서버 약속이라 가짜 답장은 보내지 않는다.
+    await super.poke(appointmentId, targetId, note);
+  }
+
+  /// 알림함(`GET /notifications`)에서 이 약속의 안 읽은 콕 찌르기를 받은 쪽지로 띄우고 읽음 처리한다.
+  /// 지도를 늦게 열어 여러 개 쌓여 있으면 가장 최근 것 하나만 띄운다.
+  Future<void> _syncPokes(String appointmentId) async {
+    try {
+      final unread = [
+        for (final n in (await _client.get('/api/v1/notifications') as List<dynamic>).cast<Map<String, dynamic>>())
+          if (n['appointmentId'] == appointmentId && n['readAt'] == null && !_seenPokes.contains(n['id'])) n,
+      ];
+      if (unread.isEmpty) return;
+      // 서버는 최신순으로 준다.
+      receivePoke(appointmentId, _localId(unread.first['senderId'] as String), _serverNote);
+      for (final n in unread) {
+        final id = n['id'] as String;
+        _seenPokes.add(id);
+        unawaited(_client.put('/api/v1/notifications/$id/read').then((_) {}, onError: (_) {}));
+      }
+    } catch (_) {
+      // 서버가 꺼져 있으면 다음 주기에 다시 확인한다.
     }
   }
 
