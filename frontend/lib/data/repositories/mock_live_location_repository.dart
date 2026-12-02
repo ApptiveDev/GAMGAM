@@ -76,8 +76,9 @@ class MockLiveLocationRepository extends LiveLocationRepository {
       for (final participant in sim.session.participants)
         if (participant.id == _meId)
           participant
+        // 출발 여부는 도착 현황이 정한다. 좌표가 보이면 공개 범위만 열어 둔다.
         else if (positions[participant.id] case final position?)
-          participant.withPosition(position).copyWith(departed: true, shareLevel: ShareLevel.close)
+          participant.withPosition(position).copyWith(shareLevel: ShareLevel.close)
         else
           participant.withPosition(null),
     ]);

@@ -102,19 +102,33 @@ void main() {
 
     expect(s.statusMessages, {'me-local': '곧 가요'});
   });
-  test('지도 응답에서 친구 위치만 꺼내고, 좌표를 숨긴 사람은 null로 둔다', () {
-    final positions = ApiLiveLocationRepository.mapPositions({
+  test('내 GPS가 없어도 도착 현황 좌표로 친구 핀을 갱신하고, 숨기거나 60초 지난 좌표는 지운다 (#43)', () async {
+    final now = DateTime.now().toUtc();
+    final live = await startWith({
       'participants': [
-        {'id': 'u-me', 'self': true, 'latitude': 37.1, 'longitude': 127.1},
-        {'id': 'u-close', 'self': false, 'latitude': 37.2, 'longitude': 127.2},
+        // 내 핀은 기기 GPS로 넣으므로 서버 좌표는 쓰지 않는다.
+        {'id': 'u-me', 'state': 'EN_ROUTE', 'latitude': 37.1, 'longitude': 127.1, 'locationUpdatedAt': now.toIso8601String()},
+        {'id': 'u-2', 'state': 'EN_ROUTE', 'sharingEnabled': true, 'latitude': 37.2, 'longitude': 127.2, 'locationUpdatedAt': now.toIso8601String()},
         // 12월 1일 명세: BASIC은 다른 참여자에게 좌표를 주지 않는다.
-        {'id': 'u-basic', 'self': false, 'latitude': null, 'longitude': null},
+        {'id': 'u-3', 'state': 'EN_ROUTE', 'sharingEnabled': true, 'latitude': null, 'longitude': null},
+        // 서버가 좌표를 줬더라도 마지막 갱신이 2분 전이면 지운다.
+        {
+          'id': 'u-4',
+          'state': 'NOT_DEPARTED',
+          'sharingEnabled': true,
+          'latitude': 37.4,
+          'longitude': 127.4,
+          'locationUpdatedAt': now.subtract(const Duration(minutes: 2)).toIso8601String(),
+        },
       ],
-    });
+    }, []);
 
-    expect(positions.keys, ['u-close', 'u-basic']);
-    expect(positions['u-close']!.latitude, 37.2);
-    expect(positions['u-basic'], isNull);
+    final s = live.session('a1')!;
+    expect(s.byId('me-local')!.position, isNull);
+    expect(s.byId('u-2')!.position!.latitude, 37.2);
+    expect(s.byId('u-2')!.visibleOnMap, isTrue);
+    expect(s.byId('u-3')!.position, isNull);
+    expect(s.byId('u-4')!.position, isNull);
   });
 
   test('좌표가 없거나 응답에서 빠진 친구는 마지막 위치를 지우고, 내 위치는 그대로 둔다', () {

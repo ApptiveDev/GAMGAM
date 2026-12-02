@@ -57,6 +57,12 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
   /// 약속별로 마지막에 보낸 위치 업로드. 공유를 끌 때 이게 끝나기를 기다린다.
   final _uploads = <String, Future<dynamic>>{};
 
+  /// 약속별 친구 핀의 서버 갱신 시각. [_pinTtl]이 지나면 핀을 지운다.
+  final _pinTimes = <String, Map<String, DateTime>>{};
+
+  /// 서버도 60초 넘게 갱신 없는 위치는 숨긴다.
+  static const _pinTtl = Duration(seconds: 60);
+
   @override
   bool usesDeviceLocationFor(String appointmentId) => appointmentId == _gpsDemoId || isLiveFromServer(appointmentId);
 
@@ -119,6 +125,7 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
       // 공유 시간(약속 30분 전 ~ 30분 후) 밖이거나 서버가 꺼져 있으면 다음 주기에 다시 시도한다.
     }
     await _syncPokes(appointmentId);
+    _expirePins(appointmentId);
   }
 
   /// 콕 찌르기 보내기(`POST /members/{id}/poke`). 서버에는 쪽지 내용 없이 찔렀다는 사실만 간다.
@@ -197,7 +204,7 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
       }
       final data =
           await _client.get('/api/v1/appointments/$appointmentId/map?latitude=${mine.latitude}&longitude=${mine.longitude}') as Map<String, dynamic>;
-      applyServerPositions(appointmentId, mapPositions(data));
+      _applyPins(appointmentId, data['participants'], updatedKey: 'updatedAt');
     } catch (_) {
       // 공유 시간 밖이거나 서버가 꺼져 있으면 다음 주기에 다시 시도한다.
     }
@@ -275,6 +282,7 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
     if (!_reported.containsKey(appointmentId) && (myState == 'EN_ROUTE' || myState == 'ARRIVED')) {
       _reported[appointmentId] = (myState as String, DateTime(0));
     }
+    _applyPins(appointmentId, data['participants'], updatedKey: 'locationUpdatedAt');
   }
 
   /// 서버 사용자 id 중 로그인한 나는 앱의 [meId]로 바꾼다. 화면은 [meId]로 나를 찾는다.
@@ -290,16 +298,42 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
         _ => null,
       };
 
-  /// 지도 응답에서 친구 위치만 꺼낸다. 내 위치는 기기 GPS로 넣으므로 뺀다.
-  /// 좌표를 숨긴 사람(BASIC·OFF)은 null로 둔다.
-  static Map<String, GeoPoint?> mapPositions(Map<String, dynamic> data) => {
-        for (final item in (data['participants'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>())
-          if (item['self'] != true)
-            item['id'] as String: switch ((item['latitude'] as num?, item['longitude'] as num?)) {
-              (final lat?, final lng?) => GeoPoint(lat.toDouble(), lng.toDouble()),
-              _ => null,
-            },
+  /// 서버가 준 친구 좌표로 핀을 갱신한다. 지도 응답과 도착 현황이 같은 규칙으로 좌표를 공개해서 둘 다 쓴다.
+  /// 도착 현황은 내 GPS가 없어도 받으므로, 내 GPS가 끊겨도 친구 핀이 멈춘 채 남지 않는다.
+  /// 내 핀은 기기 GPS로 넣으므로 뺀다. 좌표를 숨긴 사람(BASIC·OFF·60초 넘게 갱신 없음)은 지운다.
+  void _applyPins(String appointmentId, Object? participants, {required String updatedKey}) {
+    final times = _pinTimes.putIfAbsent(appointmentId, () => {});
+    final positions = <String, GeoPoint?>{};
+    for (final item in (participants as List<dynamic>? ?? []).cast<Map<String, dynamic>>()) {
+      final id = _localId(item['id'] as String);
+      if (id == meId || item['self'] == true) continue;
+      final point = switch ((item['latitude'] as num?, item['longitude'] as num?)) {
+        (final lat?, final lng?) => GeoPoint(lat.toDouble(), lng.toDouble()),
+        _ => null,
       };
+      positions[id] = point;
+      if (point == null) {
+        times.remove(id);
+      } else {
+        times[id] = _time(item[updatedKey]) ?? DateTime.now();
+      }
+    }
+    applyServerPositions(appointmentId, positions);
+  }
+
+  /// 마지막 갱신에서 [_pinTtl]이 지난 친구 핀을 지운다. 서버 응답을 못 받아도(서버 꺼짐) 오래된 핀이 남지 않게 한다.
+  void _expirePins(String appointmentId) {
+    final times = _pinTimes[appointmentId];
+    if (times == null) return;
+    final now = DateTime.now();
+    final stale = {
+      for (final MapEntry(key: id, value: updatedAt) in times.entries)
+        if (now.difference(updatedAt) > _pinTtl) id,
+    };
+    if (stale.isEmpty) return;
+    times.removeWhere((id, _) => stale.contains(id));
+    updateParticipants(appointmentId, (p) => stale.contains(p.id) ? p.withPosition(null) : p);
+  }
 
   /// 기기 GPS. 권한이 없거나 GPS를 못 쓰는 환경(데스크톱·테스트)이면 null. 그래도 도착 현황은 받는다.
   Future<Position?> _currentPosition() async {
