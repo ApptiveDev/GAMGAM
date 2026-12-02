@@ -50,6 +50,8 @@ class LiveParticipant {
     this.position,
     this.etaMinutes,
     this.arrivedAt,
+    this.statusMessage,
+    this.late,
   });
 
   final Participant participant;
@@ -61,6 +63,12 @@ class LiveParticipant {
   final GeoPoint? position;
   final int? etaMinutes;
   final DateTime? arrivedAt;
+
+  /// "오는 길에 음료 사갈게" 같은 상태 메시지. 없으면 null.
+  final String? statusMessage;
+
+  /// 서버가 판정한 지각 여부. 약속 시각을 넘겨 도착하면 true, 정각·이전이면 false, 아직 모르면 null.
+  final bool? late;
 
   String get id => participant.id;
   bool get arrived => arrivedAt != null;
@@ -76,6 +84,19 @@ class LiveParticipant {
   bool get visibleOnMap =>
       position != null && (status == LiveStatus.moving || (status == LiveStatus.notDeparted && shareLevel == ShareLevel.close));
 
+  /// 위치만 바꾼다. 서버가 좌표를 숨기면 null로 지워야 하는데 [copyWith]로는 null을 넣을 수 없어서 따로 둔다.
+  LiveParticipant withPosition(GeoPoint? position) => LiveParticipant(
+        participant: participant,
+        shareLevel: shareLevel,
+        transport: transport,
+        departed: departed,
+        position: position,
+        etaMinutes: etaMinutes,
+        arrivedAt: arrivedAt,
+        statusMessage: statusMessage,
+        late: late,
+      );
+
   LiveParticipant copyWith({
     Transport? transport,
     ShareLevel? shareLevel,
@@ -83,6 +104,7 @@ class LiveParticipant {
     GeoPoint? position,
     int? etaMinutes,
     DateTime? arrivedAt,
+    String? statusMessage,
   }) =>
       LiveParticipant(
         participant: participant,
@@ -92,6 +114,8 @@ class LiveParticipant {
         position: position ?? this.position,
         etaMinutes: etaMinutes ?? this.etaMinutes,
         arrivedAt: arrivedAt ?? this.arrivedAt,
+        statusMessage: statusMessage ?? this.statusMessage,
+        late: late,
       );
 }
 
@@ -142,6 +166,12 @@ class LiveSession {
 
   Duration get remaining => appointmentTime.difference(now);
   bool get allArrived => participants.every((p) => p.arrived);
+
+  /// 참여자 id → 상태 메시지. 프로필 위 말풍선에 쓴다.
+  Map<String, String> get statusMessages => {
+        for (final p in participants)
+          if (p.statusMessage case final message?) p.id: message,
+      };
   int get totalPokes => pokeCounts.values.fold(0, (a, b) => a + b);
 
   /// 도착한 순서.

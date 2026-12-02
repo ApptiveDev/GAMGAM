@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
+
 import '../mock/mock_data.dart';
 import '../models/appointment.dart';
 import '../models/geo_point.dart';
@@ -64,16 +66,53 @@ class MockLiveLocationRepository extends LiveLocationRepository {
     sim?.timer = null;
   }
 
-  void applyServerPositions(String appointmentId, Map<String, GeoPoint> positions) {
+  /// 서버 지도 응답의 친구 위치를 반영한다.
+  /// 응답에 없거나 좌표가 null인 친구(BASIC·OFF·60초 넘게 갱신 없음)는 마지막 위치가 남지 않게 지도에서 지운다.
+  /// 내 위치는 기기 GPS로 따로 넣으므로 건드리지 않는다.
+  void applyServerPositions(String appointmentId, Map<String, GeoPoint?> positions) {
     final sim = _sims[appointmentId];
     if (sim == null) return;
     sim.session = sim.session.copyWith(participants: [
       for (final participant in sim.session.participants)
-        positions.containsKey(participant.id)
-            ? participant.copyWith(position: positions[participant.id], departed: true, shareLevel: ShareLevel.close)
-            : participant,
+        if (participant.id == _meId)
+          participant
+        else if (positions[participant.id] case final position?)
+          participant.withPosition(position).copyWith(departed: true, shareLevel: ShareLevel.close)
+        else
+          participant.withPosition(null),
     ]);
     notifyListeners();
+  }
+
+  /// 서버 도착 현황으로 참여자를 바꾼다. 서버 값을 앱 값으로 옮기는 일은 [ApiLiveLocationRepository]가 한다.
+  @protected
+  void updateParticipants(String appointmentId, LiveParticipant Function(LiveParticipant) change) {
+    final sim = _sims[appointmentId];
+    if (sim == null) return;
+    sim.session = sim.session.copyWith(participants: [for (final p in sim.session.participants) change(p)]);
+    notifyListeners();
+  }
+
+  /// 친구가 나를 콕 찔렀다(서버 알림). 오늘 콕 찌르기 횟수를 세고 받은 쪽지를 띄운다.
+  @protected
+  void receivePoke(String appointmentId, String fromId, PokeNote note) {
+    final sim = _sims[appointmentId];
+    final from = sim?.session.byId(fromId);
+    final me = sim?.session.byId(_meId);
+    if (sim == null || from == null || me == null) return;
+    _countPoke(sim, _meId);
+    notifyListeners();
+    _controller(appointmentId).add(PokeReceived(Poke(from: from.participant, to: me.participant, note: note)));
+  }
+
+  /// 서버가 알려준 콕 찌르기 쿨다운 끝나는 시각. null이면 지금 바로 찌를 수 있다.
+  @protected
+  void setPokeCooldown(String appointmentId, String targetId, DateTime? until) {
+    if (until == null) {
+      _cooldowns.remove('$appointmentId/$targetId');
+    } else {
+      _cooldowns['$appointmentId/$targetId'] = until;
+    }
   }
 
   void setTransport(String appointmentId, String participantId, Transport transport) {
@@ -83,10 +122,11 @@ class MockLiveLocationRepository extends LiveLocationRepository {
     notifyListeners();
   }
 
-  void setMeasuredLocation(String appointmentId, String participantId, GeoPoint position, Transport transport, int etaMinutes) {
+  /// 기기 GPS로 잰 위치. [departed]를 주지 않으면 위치가 잡힌 것만으로 출발한 것으로 본다(목업 GPS 데모).
+  void setMeasuredLocation(String appointmentId, String participantId, GeoPoint position, Transport transport, int etaMinutes, {bool departed = true}) {
     final sim = _sims[appointmentId];
     if (sim == null) return;
-    sim.session = sim.session.copyWith(participants: [for (final participant in sim.session.participants) participant.id == participantId ? participant.copyWith(position: position, transport: transport, departed: true, etaMinutes: etaMinutes) : participant]);
+    sim.session = sim.session.copyWith(participants: [for (final participant in sim.session.participants) participant.id == participantId ? participant.copyWith(position: position, transport: transport, departed: departed, etaMinutes: etaMinutes) : participant]);
     notifyListeners();
   }
 
@@ -164,6 +204,7 @@ class MockLiveLocationRepository extends LiveLocationRepository {
         position: runner.home,
         etaMinutes: role.travelMinutes,
         arrivedAt: role.arrivedBefore == null ? null : start.subtract(Duration(minutes: role.arrivedBefore!)),
+        statusMessage: MockData.statusMessages[p.id],
       ));
       if (role.initialCooldown != null) _cooldowns['${a.id}/${p.id}'] = DateTime.now().add(role.initialCooldown!);
     }

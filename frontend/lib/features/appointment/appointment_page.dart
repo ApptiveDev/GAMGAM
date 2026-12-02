@@ -18,6 +18,7 @@ import '../../core/widgets/gam/pink_frame.dart';
 import '../../data/mock/mock_data.dart';
 import '../../data/models/appointment.dart';
 import '../../data/models/place.dart';
+import '../../data/repositories/api_appointment_repository.dart';
 import '../../data/repositories/appointment_repository.dart';
 import '../../data/repositories/live_location_repository.dart';
 import '../live_map/open_live_map.dart';
@@ -163,6 +164,11 @@ class _AppointmentPageState extends State<AppointmentPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  bool _isServerAppointment(Appointment a) => switch (context.read<AppointmentRepository>()) {
+        final ApiAppointmentRepository repo => repo.isServerAppointment(a.id),
+        _ => false,
+      };
+
   List<Widget> _liveSections(Appointment a) {
     final session = context.watch<LiveLocationRepository>().session(a.id);
     final arrivedIds = {...?session?.participants.where((p) => p.arrived).map((p) => p.id)};
@@ -183,7 +189,13 @@ class _AppointmentPageState extends State<AppointmentPage> {
         Text('총 ${a.participants.length}명', style: GamText.name15.copyWith(color: GamColors.text600.withValues(alpha: 0.6))),
       ]),
       const SizedBox(height: 40),
-      ArrivalRow(participants: a.participants, arrivedIds: arrivedIds, messages: MockData.statusMessages),
+      // 지도를 아직 안 열어 당일 현황이 없으면, 목업 약속만 목업 메시지를 보여준다.
+      // 서버 약속은 비워 둔다(내 id가 목업과 같아 가짜 메시지가 내 프로필에 붙는다). 지도를 열면 서버 메시지로 채워진다.
+      ArrivalRow(
+        participants: a.participants,
+        arrivedIds: arrivedIds,
+        messages: session?.statusMessages ?? (_isServerAppointment(a) ? const {} : MockData.statusMessages),
+      ),
     ];
   }
 

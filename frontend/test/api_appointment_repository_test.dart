@@ -374,4 +374,60 @@ void main() {
       );
     });
   });
+
+  group('투표 현황 응답 (12월 1일 명세)', () {
+    // 등록순: 5일 → 6일 → 7일.
+    final appointment = {
+      'id': 'a1',
+      'name': '토요일 등산',
+      'template': 'TIME_ONLY',
+      'status': 'COORDINATING',
+      'hostId': 'u-me',
+      'candidatesTime': [
+        {'candidateId': 't5', 'time': '2026-12-05T10:00:00+09:00'},
+        {'candidateId': 't6', 'time': '2026-12-06T10:00:00+09:00'},
+        {'candidateId': 't7', 'time': '2026-12-07T10:00:00+09:00'},
+      ],
+    };
+    Map<String, dynamic> option(String id, int day, int count, {List<String> voters = const [], bool mine = false}) => {
+          'candidateId': id,
+          'time': '2026-12-${day.toString().padLeft(2, '0')}T10:00:00+09:00',
+          'voteCount': count,
+          'voterIds': voters,
+          'votedByMe': mine,
+        };
+
+    Future<ApiAppointmentRepository> load(Map<String, dynamic> votes) async {
+      final client = fakeServer([appointment], votes: votes);
+      await client.login('a@gamgam.dev', 'password1');
+      final repo = ApiAppointmentRepository(client: client);
+      await repo.load();
+      await repo.refreshVotes('a1');
+      return repo;
+    }
+
+    test('서버는 득표순으로 주지만 투표 카드는 등록순을 지킨다', () async {
+      final repo = await load({
+        'status': 'COORDINATING',
+        'timeOptions': [option('t7', 7, 3), option('t5', 5, 1), option('t6', 6, 0)],
+        'placeOptions': <Object>[],
+      });
+
+      expect(repo.findById('a1')!.timeOptions.map((o) => o.id), ['t5', 't6', 't7']);
+    });
+
+    test('익명 투표는 투표자 목록이 비어도 서버가 센 득표 수와 내 투표 여부를 쓴다', () async {
+      final repo = await load({
+        'status': 'COORDINATING',
+        'timeOptions': [option('t5', 5, 3, mine: true), option('t6', 6, 1), option('t7', 7, 0)],
+        'placeOptions': <Object>[],
+        'timePoll': {'multipleSelection': false, 'anonymous': true, 'allowAddingOptions': true, 'state': 'OPEN'},
+      });
+
+      final [t5, t6, t7] = repo.findById('a1')!.timeOptions;
+      expect([t5.voteCount, t6.voteCount, t7.voteCount], [3, 1, 0]);
+      expect(t5.votedBy(repo.me.id), isTrue);
+      expect(t6.votedBy(repo.me.id), isFalse);
+    });
+  });
 }
