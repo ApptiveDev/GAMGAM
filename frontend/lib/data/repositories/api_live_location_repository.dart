@@ -54,6 +54,9 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
   /// 이미 띄운 콕 찌르기 알림. 읽음 처리가 실패해도 다시 띄우지 않는다.
   final _seenPokes = <String>{};
 
+  /// 약속별로 마지막에 보낸 위치 업로드. 공유를 끌 때 이게 끝나기를 기다린다.
+  final _uploads = <String, Future<dynamic>>{};
+
   @override
   bool usesDeviceLocationFor(String appointmentId) => appointmentId == _gpsDemoId || isLiveFromServer(appointmentId);
 
@@ -83,12 +86,29 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
     super.dispose();
   }
 
-  /// 3초마다: 내 위치를 올리고 친구 위치를 받은 뒤, 도착 현황을 받는다.
-  /// 내 GPS를 못 받아도 도착 현황(친구 상태·ETA·도착)은 받는다.
+  /// 위치 공유를 끈다(`DELETE /location`). GPS 없이도 보낸다.
+  /// 새 업로드는 바로 멈추고, 이미 보내는 중인 업로드가 끝난 뒤 해제해서 늦게 도착한 업로드가 공유를 다시 켜지 않게 한다.
+  /// 해제에 실패하면 이전 범위로 되돌리고 예외를 그대로 던진다(화면이 재시도를 안내한다).
+  @override
+  Future<void> setShareLevel(String appointmentId, ShareLevel level) async {
+    if (level != ShareLevel.off || !isLiveFromServer(appointmentId)) return super.setShareLevel(appointmentId, level);
+    final before = shareLevelOf(appointmentId);
+    await super.setShareLevel(appointmentId, level);
+    try {
+      await _uploads[appointmentId]?.then((_) {}, onError: (_) {});
+      await _client.delete('/api/v1/appointments/$appointmentId/location');
+    } catch (_) {
+      await super.setShareLevel(appointmentId, before ?? ShareLevel.recommended);
+      rethrow;
+    }
+  }
+
   /// 다음 주기를 기다리지 않고 한 번 동기화한다. 테스트용.
   @visibleForTesting
   Future<void> syncNow(String appointmentId) => _sync(appointmentId);
 
+  /// 3초마다: 내 위치를 올리고 친구 위치를 받은 뒤, 도착 현황을 받는다.
+  /// 내 GPS를 못 받아도 도착 현황(친구 상태·ETA·도착)은 받는다.
   Future<void> _sync(String appointmentId) async {
     final mine = await (_locate ?? _currentPosition)();
     if (mine != null) await _syncLocation(appointmentId, mine);
@@ -161,15 +181,20 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
 
     try {
       final level = shareLevelOf(appointmentId) ?? ShareLevel.recommended;
-      // 예전 /rooms/{id}/... 경로는 호환용으로만 남아 있다.
-      await _client.put('/api/v1/appointments/$appointmentId/location', {
-        'latitude': mine.latitude,
-        'longitude': mine.longitude,
-        'sharingEnabled': level != ShareLevel.off,
-        'shareLevel': level.name.toUpperCase(),
-        'speedKmh': math.min(speedKmh, 500),
-        'transport': transport.name.toUpperCase(),
-      });
+      // 공유를 껐으면 내 위치는 올리지 않고(해제는 setShareLevel이 DELETE로 했다) 친구 위치만 받는다.
+      if (level != ShareLevel.off) {
+        // 예전 /rooms/{id}/... 경로는 호환용으로만 남아 있다.
+        final upload = _client.put('/api/v1/appointments/$appointmentId/location', {
+          'latitude': mine.latitude,
+          'longitude': mine.longitude,
+          'sharingEnabled': true,
+          'shareLevel': level.name.toUpperCase(),
+          'speedKmh': math.min(speedKmh, 500),
+          'transport': transport.name.toUpperCase(),
+        });
+        _uploads[appointmentId] = upload;
+        await upload;
+      }
       final data =
           await _client.get('/api/v1/appointments/$appointmentId/map?latitude=${mine.latitude}&longitude=${mine.longitude}') as Map<String, dynamic>;
       applyServerPositions(appointmentId, mapPositions(data));

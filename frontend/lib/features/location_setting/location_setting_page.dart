@@ -62,9 +62,17 @@ class _LocationSettingPageState extends State<LocationSettingPage> {
         ]),
       );
 
+  /// 저장에 실패하면(공유 끄기 해제 요청 실패 등) 이 화면에 남아 다시 시도하게 한다.
   Future<void> _save() async {
     setState(() => _saving = true);
-    await context.read<LiveLocationRepository>().setShareLevel(widget.appointmentId, _selected);
+    try {
+      await context.read<LiveLocationRepository>().setShareLevel(widget.appointmentId, _selected);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('위치 공유를 끄지 못했어요. 다시 시도해 주세요')));
+      return;
+    }
     if (mounted) _next();
   }
 
