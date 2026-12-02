@@ -9,6 +9,7 @@ import '../../data/mock/mock_data.dart';
 import '../../data/models/place.dart';
 import '../../data/repositories/appointment_repository.dart';
 import 'appointment_page.dart';
+import 'vote_messages.dart';
 
 /// 추천 장소에서 하나 골라 돌려준다. 고르지 않으면 null.
 typedef PickRecommendedPlace = Future<Place?> Function(BuildContext context);
@@ -214,7 +215,12 @@ class _PlacePickerPageState extends State<PlacePickerPage> {
       messenger.showSnackBar(const SnackBar(content: Text('이 투표는 약속장만 후보를 추가할 수 있어요')));
       return;
     }
-    await repo.addPlaceOption(id, place);
+    try {
+      await repo.addPlaceOption(id, place);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(voteErrorMessage(e))));
+      return;
+    }
     if (!mounted) return;
     messenger
       ..hideCurrentSnackBar()

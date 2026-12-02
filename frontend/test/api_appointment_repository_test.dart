@@ -2,8 +2,10 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gamgam/data/api/api_client.dart';
+import 'package:gamgam/data/models/place.dart';
 import 'package:gamgam/data/models/vote_settings.dart';
 import 'package:gamgam/data/repositories/api_appointment_repository.dart';
+import 'package:gamgam/features/appointment/vote_messages.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -36,7 +38,8 @@ void main() {
           // 날씨를 주지 않으면 서버 날씨 기능이 꺼진 것처럼 503을 돌려준다.
           final path when path.endsWith('/weather') =>
             weather == null ? http.Response(jsonEncode({'success': false, 'code': 'PROVIDER_UNAVAILABLE'}), 503) : ok(weather),
-          final path when path.endsWith('/votes') || path.endsWith('/close') || path.endsWith('-candidates') => ok(votes),
+          final path when path.endsWith('/votes') || path.contains('/votes/') || path.endsWith('/close') || path.endsWith('-candidates') =>
+            ok(votes),
           _ => ok(appointments),
         };
       }),
@@ -428,6 +431,92 @@ void main() {
       expect([t5.voteCount, t6.voteCount, t7.voteCount], [3, 1, 0]);
       expect(t5.votedBy(repo.me.id), isTrue);
       expect(t6.votedBy(repo.me.id), isFalse);
+    });
+  });
+
+  group('투표하기·후보 추가·투표 시작 (#41)', () {
+    final appointment = {
+      'id': 'a1',
+      'name': '토요일 등산',
+      'template': 'BOTH',
+      'status': 'COORDINATING',
+      'hostId': 'u-me',
+      'candidatesTime': [
+        {'candidateId': 't5', 'time': '2026-12-05T10:00:00+09:00'},
+      ],
+      'candidatesPlace': [
+        {
+          'candidateId': 'p1',
+          'place': {'name': '성수다락'},
+        },
+      ],
+    };
+    // 투표한 뒤 서버가 돌려주는 투표 현황: 내가 t5에 투표했다.
+    final afterVote = {
+      'status': 'COORDINATING',
+      'timeOptions': [
+        {'candidateId': 't5', 'time': '2026-12-05T10:00:00+09:00', 'voteCount': 1, 'voterIds': ['u-me'], 'votedByMe': true},
+      ],
+      'placeOptions': [
+        {'candidateId': 'p1', 'place': {'name': '성수다락'}, 'voteCount': 0, 'voterIds': <String>[], 'votedByMe': false},
+      ],
+    };
+
+    Future<(ApiAppointmentRepository, List<String>)> load() async {
+      final calls = <String>[];
+      final client = fakeServer([appointment], votes: afterVote, calls: calls);
+      await client.login('a@gamgam.dev', 'password1');
+      final repo = ApiAppointmentRepository(client: client);
+      await repo.load();
+      return (repo, calls);
+    }
+
+    test('투표하기는 고른 후보 id를 보내고, 응답으로 내 투표를 반영한다', () async {
+      final (repo, calls) = await load();
+
+      await repo.voteTimes('a1', {'t5'});
+
+      expect(calls, contains('PUT /api/v1/appointments/a1/votes/time {"candidateIds":["t5"]}'));
+      expect(repo.findById('a1')!.timeOptions.single.votedBy(repo.me.id), isTrue);
+    });
+
+    test('다시 투표하기는 빈 목록을 보내 내 표를 지운다', () async {
+      final (repo, calls) = await load();
+
+      await repo.clearMyTimeVotes('a1');
+      await repo.clearMyPlaceVotes('a1');
+
+      expect(calls, contains('PUT /api/v1/appointments/a1/votes/time {"candidateIds":[]}'));
+      expect(calls, contains('PUT /api/v1/appointments/a1/votes/place {"candidateIds":[]}'));
+    });
+
+    test('투표 중 항목 추가는 후보를 서버에 올린다', () async {
+      final (repo, calls) = await load();
+
+      await repo.addPlaceOption('a1', const Place(name: '난포', category: '한식'));
+
+      expect(calls.where((c) => c.startsWith('POST /api/v1/appointments/a1/place-candidates')).single, contains('"name":"난포"'));
+    });
+
+    test('투표로 정하기는 새 후보만 올리고, 설정이 기본값이어도 투표 설정을 저장한다', () async {
+      final (repo, calls) = await load();
+      final t5 = DateTime.utc(2026, 12, 5, 1).toLocal();
+      final t6 = DateTime.utc(2026, 12, 6, 1).toLocal();
+
+      await repo.startTimeVote('a1', times: [t5, t6], settings: const VoteSettings(), duration: VoteDuration.min30);
+
+      final writes = calls.where((c) => !c.startsWith('GET') && !c.contains('/auth/')).toList();
+      expect(writes, [
+        'POST /api/v1/appointments/a1/time-candidates {"time":"2026-12-06T01:00:00.000Z"}',
+        'PUT /api/v1/appointments/a1/polls/TIME '
+            '{"multipleSelection":false,"anonymous":false,"allowAddingOptions":true,"durationMinutes":30}',
+      ]);
+    });
+
+    test('서버 거절 이유를 안내 문구로 바꾼다', () {
+      expect(voteErrorMessage(const ApiException(409, 'POLL_CLOSED', null)), '투표가 이미 끝났어요');
+      expect(voteErrorMessage(const ApiException(403, 'APPOINTMENT_HOST_ONLY', null)), '이 투표는 약속장만 후보를 추가할 수 있어요');
+      expect(voteErrorMessage(Exception('network')), '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요');
     });
   });
 }
