@@ -519,4 +519,24 @@ void main() {
       expect(voteErrorMessage(Exception('network')), '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요');
     });
   });
+
+  test('약속의 위치 공유 창(locationSharing)을 읽고, 없으면 서버 기본 전후 30분으로 둔다 (#43)', () async {
+    final client = fakeServer([
+      {
+        'id': 'a1',
+        'name': '설정 있음',
+        'template': 'ALL',
+        'status': 'CONFIRMED',
+        'hostId': 'u-me',
+        'locationSharing': {'startMinutesBefore': 60, 'maxMinutesAfter': 15},
+      },
+      {'id': 'a2', 'name': '설정 없음', 'template': 'ALL', 'status': 'CONFIRMED', 'hostId': 'u-me'},
+    ]);
+    await client.login('a@gamgam.dev', 'password1');
+    final repo = ApiAppointmentRepository(client: client);
+    await repo.load();
+
+    expect((repo.findById('a1')!.sharingMinutesBefore, repo.findById('a1')!.sharingMinutesAfter), (60, 15));
+    expect((repo.findById('a2')!.sharingMinutesBefore, repo.findById('a2')!.sharingMinutesAfter), (30, 30));
+  });
 }

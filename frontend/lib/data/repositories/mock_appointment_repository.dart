@@ -367,6 +367,8 @@ class MockAppointmentRepository extends AppointmentRepository {
               timeVoteEndsAt: local.timeVoteEndsAt,
               placeVoteStartedAt: local.placeVoteStartedAt,
               placeVoteEndsAt: local.placeVoteEndsAt,
+              sharingMinutesBefore: server.sharingMinutesBefore,
+              sharingMinutesAfter: server.sharingMinutesAfter,
             );
     }
     notifyListeners();

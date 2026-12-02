@@ -414,6 +414,8 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
       ],
       confirmedTime: json['confirmedTime'] == null ? null : DateTime.parse(json['confirmedTime'] as String).toLocal(),
       confirmedPlace: json['confirmedPlace'] == null ? null : _place(json['confirmedPlace'] as Map<String, dynamic>),
+      sharingMinutesBefore: (json['locationSharing'] as Map<String, dynamic>?)?['startMinutesBefore'] as int? ?? 30,
+      sharingMinutesAfter: (json['locationSharing'] as Map<String, dynamic>?)?['maxMinutesAfter'] as int? ?? 30,
     );
   }
 

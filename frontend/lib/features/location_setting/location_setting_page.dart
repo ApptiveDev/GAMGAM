@@ -4,8 +4,11 @@ import 'package:provider/provider.dart';
 
 import '../../core/router/app_routes.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/date_text.dart';
 import '../../core/widgets/layout.dart';
+import '../../data/models/appointment.dart';
 import '../../data/models/live_location.dart';
+import '../../data/repositories/appointment_repository.dart';
 import '../../data/repositories/live_location_repository.dart';
 import 'widgets/share_level_card.dart';
 
@@ -46,7 +49,7 @@ class _LocationSettingPageState extends State<LocationSettingPage> {
                 ),
               ),
             const SizedBox(height: 11),
-            const _SharingWindow(),
+            _SharingWindow(appointment: context.watch<AppointmentRepository>().findById(widget.appointmentId)),
             const SizedBox(height: 14),
             const Text('내정보 › 방별 위치 공유에서 언제든 바꿀 수 있어요.', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
           ],
@@ -86,38 +89,47 @@ class _LocationSettingPageState extends State<LocationSettingPage> {
   }
 }
 
-/// "약속 2시간 전부터 도착할 때까지만" 타임라인.
+/// "약속 30분 전부터 30분 후까지만" 타임라인. 약속의 위치 공유 창을 따른다. 약속을 못 찾으면 서버 기본(전후 30분).
 class _SharingWindow extends StatelessWidget {
-  const _SharingWindow();
+  const _SharingWindow({required this.appointment});
+
+  final Appointment? appointment;
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(14)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text(
-            '약속 2시간 전부터 도착할 때까지만 켜져요.\n평소엔 공유되지 않아요.',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.textBody, height: 1.6),
+  Widget build(BuildContext context) {
+    final before = appointment?.sharingMinutesBefore ?? 30;
+    final after = appointment?.sharingMinutesAfter ?? 30;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(14)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(
+          '약속 ${DateText.minutes(before)} 전부터 ${DateText.minutes(after)} 후까지만 켜져요.\n평소엔 공유되지 않아요.',
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.textBody, height: 1.6),
+        ),
+        const SizedBox(height: 12),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(3),
+          child: const SizedBox(
+            height: 6,
+            // 자식 없는 ColoredBox는 높이가 0이 되므로 세로로 꽉 채운다.
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(flex: 16, child: ColoredBox(color: AppColors.divider)),
+              Expanded(flex: 10, child: ColoredBox(color: AppColors.point)),
+              Expanded(flex: 16, child: ColoredBox(color: AppColors.divider)),
+            ]),
           ),
-          const SizedBox(height: 12),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(3),
-            child: const SizedBox(
-              height: 6,
-              // 자식 없는 ColoredBox는 높이가 0이 되므로 세로로 꽉 채운다.
-              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Expanded(flex: 16, child: ColoredBox(color: AppColors.divider)),
-                Expanded(flex: 10, child: ColoredBox(color: AppColors.point)),
-                Expanded(flex: 16, child: ColoredBox(color: AppColors.divider)),
-              ]),
-            ),
+        ),
+        const SizedBox(height: 6),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          const Text('평소 — 꺼짐', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+          Text(
+            '${DateText.minutes(before)} 전 ~ ${DateText.minutes(after)} 후',
+            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: AppColors.point),
           ),
-          const SizedBox(height: 6),
-          const Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            Text('평소 — 꺼짐', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
-            Text('2시간 전 ~ 도착', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: AppColors.point)),
-            Text('이후 — 꺼짐', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
-          ]),
+          const Text('이후 — 꺼짐', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
         ]),
-      );
+      ]),
+    );
+  }
 }
