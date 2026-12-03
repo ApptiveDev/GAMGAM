@@ -43,6 +43,15 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
     }
   }
 
+  /// 정산 완료(`POST /complete`, 약속장만·확정된 약속만). 응답의 상태(COMPLETED)를 반영한다.
+  /// 지각 수는 서버에 없는 값이라 앱에만 남긴다.
+  @override
+  Future<void> complete(String appointmentId, {required int lateCount}) async {
+    if (!isServerAppointment(appointmentId)) return super.complete(appointmentId, lateCount: lateCount);
+    final server = _fromJson(await client.post('/api/v1/appointments/$appointmentId/complete') as Map<String, dynamic>);
+    updateFromServer(appointmentId, (a) => a.copyWith(status: server.status, lateCount: lateCount));
+  }
+
   @override
   Future<({double temperature, int code})?> weatherOf(String appointmentId) async {
     if (!isServerAppointment(appointmentId)) return super.weatherOf(appointmentId);

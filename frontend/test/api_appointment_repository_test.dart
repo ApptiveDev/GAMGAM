@@ -31,7 +31,7 @@ void main() {
               'accessToken': 'token',
               'user': {'id': 'u-me', 'name': '예은'},
             }),
-          final path when path.contains('/confirm/') => ok(confirmed),
+          final path when path.contains('/confirm/') || path.endsWith('/complete') => ok(confirmed),
           final path when request.method == 'PUT' && path.contains('/polls/') =>
             pollHasVotes ? http.Response(jsonEncode({'success': false, 'code': 'POLL_HAS_VOTES'}), 409) : ok(votes),
           final path when request.method == 'DELETE' && path.contains('-candidates/') => ok(votes),
@@ -538,5 +538,26 @@ void main() {
 
     expect((repo.findById('a1')!.sharingMinutesBefore, repo.findById('a1')!.sharingMinutesAfter), (60, 15));
     expect((repo.findById('a2')!.sharingMinutesBefore, repo.findById('a2')!.sharingMinutesAfter), (30, 30));
+  });
+
+  test('정산 완료는 서버에 완료를 요청하고 응답 상태로 지난 약속이 된다 (#43)', () async {
+    final calls = <String>[];
+    final client = fakeServer(
+      [
+        {'id': 'a1', 'name': '토요일 등산', 'template': 'ALL', 'status': 'CONFIRMED', 'hostId': 'u-me'},
+      ],
+      confirmed: {'id': 'a1', 'name': '토요일 등산', 'template': 'ALL', 'status': 'COMPLETED', 'hostId': 'u-me'},
+      calls: calls,
+    );
+    await client.login('a@gamgam.dev', 'password1');
+    final repo = ApiAppointmentRepository(client: client);
+    await repo.load();
+
+    await repo.complete('a1', lateCount: 1);
+
+    expect(calls, contains('POST /api/v1/appointments/a1/complete'));
+    final a = repo.findById('a1')!;
+    expect(a.isCompleted, isTrue);
+    expect(a.lateCount, 1);
   });
 }

@@ -37,6 +37,8 @@ class _ArrivalPageState extends State<ArrivalPage> {
 
     final late = _latecomers(a, session);
     final order = session.arrivalOrder;
+    // 정산 완료는 약속장만 한다(서버도 약속장 외에는 거절한다).
+    final host = a.isHost(context.read<AppointmentRepository>().me.id);
 
     return Scaffold(
       appBar: BackAppBar(onBack: () => context.go(AppRoutes.room(a.id))),
@@ -64,7 +66,15 @@ class _ArrivalPageState extends State<ArrivalPage> {
         ),
       ]),
       bottomNavigationBar: BottomCta(children: [
-        FilledButton(onPressed: _settling ? null : () => _settle(a, late.length), child: const Text('정산 완료')),
+        if (host)
+          FilledButton(onPressed: _settling ? null : () => _settle(a, late.length), child: const Text('정산 완료'))
+        else ...[
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text('약속장이 정산하면 지난 약속으로 넘어가요.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: AppColors.textSub)),
+          ),
+          FilledButton(onPressed: () => context.go(AppRoutes.home), child: const Text('홈으로')),
+        ],
         const SizedBox(height: 4),
         TextButton(
           // TODO: 지도 리플레이 (핵심기능 #2 이후)
@@ -76,9 +86,17 @@ class _ArrivalPageState extends State<ArrivalPage> {
     );
   }
 
+  /// 실패하면 이 화면에 남아 다시 누를 수 있게 한다.
   Future<void> _settle(Appointment a, int lateCount) async {
     setState(() => _settling = true);
-    await context.read<AppointmentRepository>().complete(a.id, lateCount: lateCount);
+    try {
+      await context.read<AppointmentRepository>().complete(a.id, lateCount: lateCount);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _settling = false);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('정산하지 못했어요. 잠시 후 다시 시도해 주세요')));
+      return;
+    }
     if (mounted) context.go(AppRoutes.home);
   }
 
