@@ -2,6 +2,7 @@ import '../api/api_client.dart';
 import '../models/appointment.dart';
 import '../models/decision_template.dart';
 import '../models/geo_point.dart';
+import '../models/group.dart';
 import '../models/participant.dart';
 import '../models/place.dart';
 import '../models/vote_option.dart';
@@ -20,11 +21,23 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
   static const demoRoomId = 'demo-room';
 
   final _serverIds = <String>{};
+  final _serverRoomIds = <String>{};
 
   /// 서버에 있는 약속인지. 당일 지도는 서버 약속일 때만 위치 API를 부른다.
   bool isServerAppointment(String appointmentId) => _serverIds.contains(appointmentId);
 
+  /// 서버에 있는 방(그룹)인지. 목업 그룹 안에서는 약속을 서버에 만들 수 없다.
+  bool isServerGroup(String groupId) => _serverRoomIds.contains(groupId);
+
+  /// 내 방과 약속 목록을 서버에서 다시 읽는다. 앱을 켤 때, 앱으로 돌아올 때, 탭을 옮길 때 부른다.
+  /// 다른 사람이 만든 약속·새로 들어온 참여자가 앱을 다시 시작하지 않아도 보이게 한다.
   Future<void> load() async {
+    try {
+      final rooms = await client.get('/api/v1/rooms') as List<dynamic>;
+      _mergeRooms(rooms.cast<Map<String, dynamic>>());
+    } catch (_) {
+      // 개발 중 서버가 꺼져 있어도 앱 화면은 계속 열리도록 한다.
+    }
     try {
       final data = await client.get('/api/v1/appointments') as List<dynamic>;
       _merge(data.cast<Map<String, dynamic>>().map(_fromJson));
@@ -32,6 +45,72 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
       // 개발 중 서버가 꺼져 있어도 앱 화면은 계속 열리도록 한다.
     }
   }
+
+  @override
+  Future<void> refresh() => load();
+
+  void _mergeRooms(Iterable<Map<String, dynamic>> rooms) {
+    final groups = rooms.map(_group).toList();
+    _serverRoomIds.addAll(groups.map((g) => g.id));
+    mergeServerGroups(groups);
+  }
+
+  /// 방 응답에는 인원 수만 있어 멤버는 나만 넣어 둔다. 화면은 그룹 멤버 목록을 쓰지 않는다.
+  Group _group(Map<String, dynamic> json) => Group(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        members: [me],
+        createdAt: _instant(json['createdAt']) ?? DateTime.now(),
+      );
+
+  /// 그룹 만들기 = 방 만들기(`POST /rooms`). 실패하면 화면이 입력을 그대로 두고 안내한다.
+  @override
+  Future<Group> createGroup(String name) async {
+    final json = await client.post('/api/v1/rooms', {'name': name}) as Map<String, dynamic>;
+    _mergeRooms([json]);
+    return findGroup(json['id'] as String)!;
+  }
+
+  /// 그룹 안 약속 만들기. 이름만 보낸다. 템플릿을 보내면 서버가 후보를 2개 이상 요구해서(#42)
+  /// 이름만 보내야 시간·장소 후보가 빈 조율 중 약속이 생기고, 후보는 약속 상세에서 투표로 정한다.
+  @override
+  Future<Appointment> createAppointment({required String groupId, required String name}) async {
+    if (!isServerGroup(groupId)) return super.createAppointment(groupId: groupId, name: name);
+    final json = await client.post('/api/v1/rooms/$groupId/appointments', {'name': name}) as Map<String, dynamic>;
+    final appointment = _fromJson(json);
+    _merge([appointment]);
+    return findById(appointment.id)!;
+  }
+
+  /// 약속 이름 바꾸기(`PATCH /appointments/{id}`, 약속장만).
+  @override
+  Future<void> rename(String appointmentId, String name) async {
+    if (!isServerAppointment(appointmentId)) return super.rename(appointmentId, name);
+    final server = _fromJson(await client.patch('/api/v1/appointments/$appointmentId', {'name': name}) as Map<String, dynamic>);
+    updateFromServer(appointmentId, (a) => a.copyWith(name: server.name));
+  }
+
+  /// 벌칙 정하기(`PUT /appointments/{id}/penalty`). 약속장만, 시간·장소가 둘 다 정해지기 전까지.
+  /// 대상은 팀 정책대로 늦은 사람 전원(ALL_LATE)이고, 지각 기준은 서버가 5·10·15분만 받는다.
+  @override
+  Future<void> setPenalty(String appointmentId, {required String penalty, required int lateThresholdMinutes}) async {
+    if (!isServerAppointment(appointmentId)) {
+      return super.setPenalty(appointmentId, penalty: penalty, lateThresholdMinutes: lateThresholdMinutes);
+    }
+    final json = await client.put('/api/v1/appointments/$appointmentId/penalty', {
+      'description': penalty,
+      'lateThresholdMin': _thresholdName(lateThresholdMinutes),
+      'target': 'ALL_LATE',
+    }) as Map<String, dynamic>;
+    final server = _fromJson(json);
+    updateFromServer(appointmentId, (a) => a.copyWith(penalty: server.penalty, lateThresholdMinutes: server.lateThresholdMinutes));
+  }
+
+  static const _thresholds = {5: 'FIVE', 10: 'TEN', 15: 'FIFTEEN'};
+
+  /// 서버가 받는 값 중 가장 가까운 지각 기준.
+  String _thresholdName(int minutes) =>
+      _thresholds[_thresholds.keys.reduce((a, b) => (a - minutes).abs() <= (b - minutes).abs() ? a : b)]!;
 
   @override
   Future<void> refreshVotes(String appointmentId) async {
@@ -387,6 +466,7 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
         if (_localId(m['userId'] as String) != me.id) Participant(id: m['userId'] as String, name: m['name'] as String),
     ];
     final hostId = json['hostId'] as String?;
+    final penalty = json['penalty'] as Map<String, dynamic>?;
     return Appointment(
       id: json['id'] as String,
       name: json['name'] as String,
@@ -414,8 +494,15 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
       ],
       confirmedTime: json['confirmedTime'] == null ? null : DateTime.parse(json['confirmedTime'] as String).toLocal(),
       confirmedPlace: json['confirmedPlace'] == null ? null : _place(json['confirmedPlace'] as Map<String, dynamic>),
+      penalty: penalty?['description'] as String?,
+      lateThresholdMinutes: _thresholdMinutes(penalty?['lateThresholdMin']),
+      groupId: json['roomId'] as String?,
+      createdAt: _instant(json['createdAt']),
     );
   }
+
+  int _thresholdMinutes(Object? name) =>
+      _thresholds.entries.where((e) => e.value == name).firstOrNull?.key ?? 10; // Appointment 기본값과 같다.
 
   Place _place(Map<String, dynamic> json) {
     final latitude = json['latitude'] as num?;

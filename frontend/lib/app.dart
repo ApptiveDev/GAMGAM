@@ -27,7 +27,7 @@ class GamgamApp extends StatefulWidget {
   State<GamgamApp> createState() => _GamgamAppState();
 }
 
-class _GamgamAppState extends State<GamgamApp> {
+class _GamgamAppState extends State<GamgamApp> with WidgetsBindingObserver {
   late final AppointmentRepository _repository = widget.repository ?? ApiAppointmentRepository();
   late final LiveLocationRepository _liveRepository = widget.liveRepository ?? _apiLiveRepository();
   late final AuthController _auth = widget.auth ?? _defaultAuth();
@@ -44,6 +44,13 @@ class _GamgamAppState extends State<GamgamApp> {
   void initState() {
     super.initState();
     _auth.addListener(_reloadForUser);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// 다른 앱(메신저 등)에 갔다 오면 그 사이 생긴 약속·참여자를 다시 읽는다.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _auth.user != null) _repository.refresh();
   }
 
   /// 처음 켤 때는 로그인 전이라 서버 약속을 못 읽는다. 로그인한 사용자가 바뀌면 다시 읽는다.
@@ -64,6 +71,7 @@ class _GamgamAppState extends State<GamgamApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _router.dispose();
     _auth.removeListener(_reloadForUser);
     if (widget.auth == null) _auth.dispose();

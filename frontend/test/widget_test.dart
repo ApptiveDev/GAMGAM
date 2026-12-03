@@ -212,16 +212,20 @@ void main() {
     expect(find.text('이몸 도착 완료'), findsOneWidget);
   });
 
-  testWidgets('약속 이름 변경', (tester) async {
-    final repo = await open(tester, at: '/appointments/a-seongsu');
+  testWidgets('약속장이 아니면 약속 이름 변경 버튼이 없다', (tester) async {
+    await open(tester, at: '/appointments/a-seongsu');
+    expect(find.text('변경'), findsNothing);
+  });
 
+  testWidgets('약속장은 약속 이름을 바꾼다', (tester) async {
+    final repo = await open(tester, at: '/appointments/a-meat');
     await tester.tap(find.text('변경'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '성수 점심');
+    await tester.enterText(find.byType(TextField), '퇴근 후 삼겹살');
     await tester.pump();
     await tester.tap(find.text('변경'));
     await settle(tester);
-    expect(repo.findById('a-seongsu')!.name, '성수 점심');
-    expect(find.text('성수 점심'), findsOneWidget);
+    expect(repo.findById('a-meat')!.name, '퇴근 후 삼겹살');
+    expect(find.text('퇴근 후 삼겹살'), findsOneWidget);
   });
 }

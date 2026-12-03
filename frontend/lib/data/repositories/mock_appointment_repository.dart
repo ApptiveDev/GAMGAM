@@ -315,6 +315,9 @@ class MockAppointmentRepository extends AppointmentRepository {
   @override
   Future<void> refreshVotes(String appointmentId) async {}
 
+  @override
+  Future<void> refresh() async {}
+
   /// 목업은 디자인 시안과 같은 흐림 28°C.
   @override
   Future<({double temperature, int code})?> weatherOf(String appointmentId) async => (temperature: 28.0, code: 3);
@@ -332,29 +335,31 @@ class MockAppointmentRepository extends AppointmentRepository {
   }
 
   /// 서버에서 받은 약속을 기존 목업 상태에 합친다.
-  /// 서버가 아직 모르는 값(그룹, 썸네일, 참여자, 투표 현황)은 앱에 있던 값을 그대로 둔다.
+  /// 서버가 아직 모르는 값(썸네일, 투표 현황)은 앱에 있던 값을 그대로 둔다.
   void mergeServerAppointments(Iterable<Appointment> appointments) {
     for (final server in appointments) {
       final local = _items[server.id];
+      // 서버가 방(roomId)을 알려주면 그 그룹에 넣는다. 모르면 앱에 있던 그룹, 그것도 없으면 첫 그룹.
       _items[server.id] = local == null
-          ? server.copyWith(groupId: myGroups.firstOrNull?.id, imageAsset: MockData.appointmentImages.first)
+          ? server.copyWith(groupId: server.groupId ?? myGroups.firstOrNull?.id, imageAsset: MockData.appointmentImages.first)
           : Appointment(
               id: server.id,
               name: server.name,
               template: server.template,
-              hostId: local.hostId,
+              // 참여자·방장은 서버가 늘 알려주므로 다시 읽을 때마다 서버 값으로 바꾼다(새로 들어온 사람 반영).
+              hostId: server.hostId,
               inviteCode: local.inviteCode,
-              participants: local.participants,
+              participants: server.participants,
               status: server.status,
               timeOptions: local.timeOptions.isEmpty ? server.timeOptions : local.timeOptions,
               placeOptions: local.placeOptions.isEmpty ? server.placeOptions : local.placeOptions,
               confirmedTime: server.confirmedTime ?? local.confirmedTime,
               confirmedPlace: server.confirmedPlace ?? local.confirmedPlace,
-              penalty: local.penalty,
-              lateThresholdMinutes: local.lateThresholdMinutes,
+              penalty: server.penalty ?? local.penalty,
+              lateThresholdMinutes: server.penalty == null ? local.lateThresholdMinutes : server.lateThresholdMinutes,
               penaltyAgreedIds: local.penaltyAgreedIds,
               lateCount: local.lateCount,
-              groupId: local.groupId,
+              groupId: server.groupId ?? local.groupId,
               imageAsset: local.imageAsset,
               createdAt: local.createdAt,
               timeVoteSettings: local.timeVoteSettings,
@@ -368,6 +373,15 @@ class MockAppointmentRepository extends AppointmentRepository {
               placeVoteStartedAt: local.placeVoteStartedAt,
               placeVoteEndsAt: local.placeVoteEndsAt,
             );
+    }
+    notifyListeners();
+  }
+
+  /// 서버에서 받은 방을 그룹으로 넣는다. 같은 id면 이름 등을 서버 값으로 바꾼다.
+  @protected
+  void mergeServerGroups(Iterable<Group> groups) {
+    for (final g in groups) {
+      _groups[g.id] = g;
     }
     notifyListeners();
   }

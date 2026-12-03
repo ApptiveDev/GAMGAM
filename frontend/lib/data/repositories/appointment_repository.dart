@@ -29,6 +29,9 @@ abstract class AppointmentRepository extends ChangeNotifier {
   Appointment? findById(String id);
   Appointment? findByInviteCode(String code);
 
+  /// 내 그룹·약속 목록을 다시 받아온다. 다른 사람이 만든 약속이나 새 참여자를 앱 재시작 없이 보여준다.
+  Future<void> refresh();
+
   /// 약속 상세를 열 때 투표 현황(후보·득표·투표 설정·마감 상태)을 다시 받아온다.
   Future<void> refreshVotes(String appointmentId);
 

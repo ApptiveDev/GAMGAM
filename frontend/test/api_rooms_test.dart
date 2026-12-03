@@ -1,0 +1,133 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gamgam/data/api/api_client.dart';
+import 'package:gamgam/data/repositories/api_appointment_repository.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+/// PR #42 비고의 남은 목업(그룹, 약속 만들기, 이름 바꾸기, 참여, 벌칙, 정산, 장소) 서버 연결.
+void main() {
+  const room = {'id': 'r1', 'name': '앱티브', 'ownerId': 'u-me', 'memberCount': 2, 'createdAt': '2026-12-01T00:00:00Z'};
+
+  Map<String, dynamic> appointment({String name = '토요일 등산', String status = 'COORDINATING', Map<String, dynamic>? penalty}) => {
+        'id': 'a1',
+        'roomId': 'r1',
+        'name': name,
+        'template': 'BOTH',
+        'status': status,
+        'hostId': 'u-me',
+        'createdAt': '2026-12-02T00:00:00Z',
+        'members': [
+          {'userId': 'u-me', 'name': '예은'},
+          {'userId': 'u-2', 'name': '도윤'},
+        ],
+        'candidatesTime': [],
+        'candidatesPlace': [],
+        'penalty': penalty,
+      };
+
+  /// [routes]는 "GET /api/v1/rooms" 꼴의 키로 응답 데이터를 정한다. 값이 http.Response면 그대로 돌려준다.
+  /// 받은 요청은 [calls]에 "메서드 경로 본문"으로 남는다.
+  Future<(ApiAppointmentRepository, List<String>)> load(Map<String, Object?> routes) async {
+    final calls = <String>[];
+    final client = ApiClient(
+      client: MockClient((request) async {
+        final key = '${request.method} ${request.url.path}';
+        calls.add('$key${request.url.hasQuery ? '?${request.url.query}' : ''} ${request.body}'.trim());
+        if (request.url.path == '/api/v1/auth/login') {
+          return _ok({
+            'accessToken': 'token',
+            'user': {'id': 'u-me', 'name': '예은'},
+          });
+        }
+        final data = routes[key];
+        if (data is http.Response) return data;
+        return _ok(data ?? (request.method == 'GET' ? <Object>[] : null));
+      }),
+    );
+    await client.login('a@gamgam.dev', 'password1');
+    final repo = ApiAppointmentRepository(client: client);
+    await repo.load();
+    calls.clear();
+    return (repo, calls);
+  }
+
+  test('내 방을 그룹으로, 약속의 roomId를 그 그룹으로 읽는다', () async {
+    final (repo, _) = await load({
+      'GET /api/v1/rooms': [room],
+      'GET /api/v1/appointments': [appointment()],
+    });
+    expect(repo.myGroups.map((g) => g.name), contains('앱티브'));
+    expect(repo.appointmentsIn('r1').map((a) => a.id), ['a1']);
+    expect(repo.findById('a1')!.participants.map((p) => p.name), containsAll(['도윤']));
+  });
+
+  test('다시 읽으면 새로 들어온 참여자와 서버 벌칙이 반영된다', () async {
+    final routes = <String, Object?>{
+      'GET /api/v1/rooms': [room],
+      'GET /api/v1/appointments': [appointment()],
+    };
+    final (repo, _) = await load(routes);
+    routes['GET /api/v1/appointments'] = [
+      {
+        ...appointment(penalty: {'description': '커피 사기', 'lateThresholdMin': 'FIFTEEN', 'target': 'ALL_LATE'}),
+        'members': [
+          {'userId': 'u-me', 'name': '예은'},
+          {'userId': 'u-2', 'name': '도윤'},
+          {'userId': 'u-3', 'name': '서아'},
+        ],
+      },
+    ];
+    await repo.refresh();
+    final a = repo.findById('a1')!;
+    expect(a.participants.map((p) => p.name), contains('서아'));
+    expect(a.penalty, '커피 사기');
+    expect(a.lateThresholdMinutes, 15);
+  });
+
+  test('그룹 만들기는 POST /rooms, 그 안의 약속 만들기는 이름만 보낸다', () async {
+    final (repo, calls) = await load({
+      'POST /api/v1/rooms': {...room, 'id': 'r2', 'name': '스터디'},
+      'POST /api/v1/rooms/r2/appointments': {...appointment(name: '금요일 회의'), 'id': 'a2', 'roomId': 'r2'},
+    });
+    final group = await repo.createGroup('스터디');
+    expect(group.id, 'r2');
+    final created = await repo.createAppointment(groupId: 'r2', name: '금요일 회의');
+
+    expect(calls, ['POST /api/v1/rooms {"name":"스터디"}', 'POST /api/v1/rooms/r2/appointments {"name":"금요일 회의"}']);
+    expect(created.id, 'a2', reason: '서버가 준 id로 상세를 연다');
+    expect(repo.appointmentsIn('r2').map((a) => a.name), ['금요일 회의']);
+    expect(repo.isServerAppointment('a2'), isTrue);
+  });
+
+  test('그룹 만들기가 실패하면 예외를 그대로 올려 화면이 입력을 지키게 한다', () async {
+    final (repo, _) = await load({'POST /api/v1/rooms': http.Response(jsonEncode({'success': false, 'code': 'BAD_REQUEST'}), 400)});
+    await expectLater(repo.createGroup('x' * 60), throwsA(isA<ApiException>()));
+  });
+
+  test('이름 바꾸기는 PATCH, 벌칙은 PUT(늦은 사람 전원)', () async {
+    final (repo, calls) = await load({
+      'GET /api/v1/rooms': [room],
+      'GET /api/v1/appointments': [appointment()],
+      'PATCH /api/v1/appointments/a1': appointment(name: '일요일 등산'),
+      'PUT /api/v1/appointments/a1/penalty':
+          appointment(penalty: {'description': '밥값 더 내기', 'lateThresholdMin': 'TEN', 'target': 'ALL_LATE'}),
+    });
+
+    await repo.rename('a1', '일요일 등산');
+    await repo.setPenalty('a1', penalty: '밥값 더 내기', lateThresholdMinutes: 10);
+
+    expect(calls, [
+      'PATCH /api/v1/appointments/a1 {"name":"일요일 등산"}',
+      'PUT /api/v1/appointments/a1/penalty {"description":"밥값 더 내기","lateThresholdMin":"TEN","target":"ALL_LATE"}',
+    ]);
+    final a = repo.findById('a1')!;
+    expect(a.name, '일요일 등산');
+    expect(a.penalty, '밥값 더 내기');
+  });
+
+}
+
+http.Response _ok(Object? data) =>
+    http.Response.bytes(utf8.encode(jsonEncode({'success': true, 'data': data})), 200, headers: {'content-type': 'application/json'});

@@ -398,8 +398,7 @@ class _AppointmentPageState extends State<AppointmentPage> {
   }
 
   Future<void> _confirmPlace(Appointment a) async {
-    ConfirmOption<Place> option(Place p, [int votes = 0]) =>
-        ConfirmOption(value: p, label: VoteOptionLabel.place(p), text: p.name, votes: votes);
+    ConfirmOption<Place> option(Place p, [int votes = 0]) => ConfirmOption(value: p, label: VoteOptionLabel.place(p), text: p.name, votes: votes);
     final repo = context.read<AppointmentRepository>();
     final place = await openConfirmPage<Place>(
       context,
@@ -445,6 +444,7 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = appointment;
+    final host = a.isHost(context.read<AppointmentRepository>().me.id);
     final status = switch (a.status) {
       AppointmentStatus.coordinating => '조율중',
       AppointmentStatus.confirmed => '확정',
@@ -460,19 +460,22 @@ class _Header extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 Expanded(child: Text(a.name, style: GamText.title20, maxLines: 2, overflow: TextOverflow.ellipsis)),
-                const SizedBox(width: 8),
-                GestureDetector(
-                  onTap: () => context.push(AppRoutes.rename(a.id)),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
-                    decoration: BoxDecoration(
-                      color: GamColors.blueChip,
-                      borderRadius: BorderRadius.circular(25),
-                      border: Border.all(color: GamColors.blueChipBorder, width: 1.3),
+                // 이름 바꾸기는 약속장만 한다(서버도 약속장만 받는다).
+                if (host) ...[
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: () => context.push(AppRoutes.rename(a.id)),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+                      decoration: BoxDecoration(
+                        color: GamColors.blueChip,
+                        borderRadius: BorderRadius.circular(25),
+                        border: Border.all(color: GamColors.blueChipBorder, width: 1.3),
+                      ),
+                      child: Text('변경', style: GamText.meta11.copyWith(color: Colors.white)),
                     ),
-                    child: Text('변경', style: GamText.meta11.copyWith(color: Colors.white)),
                   ),
-                ),
+                ],
               ]),
               const SizedBox(height: 16),
               MemberAvatars(a.participants),
@@ -491,7 +494,18 @@ class _Header extends StatelessWidget {
             child: const Tooltip(message: '초대 링크 복사', child: GamIcon('ic_share', size: 22)),
           ),
           const SizedBox(width: 26),
-          const GamIcon('ic_dots_vertical', size: 22),
+          // 디자인에는 메뉴 내용이 없다. 벌칙은 시간·장소가 둘 다 정해지기 전까지 약속장만 정한다.
+          if (host && a.isCoordinating)
+            PopupMenuButton<void>(
+              tooltip: '더보기',
+              padding: EdgeInsets.zero,
+              itemBuilder: (_) => [
+                PopupMenuItem(onTap: () => context.push(AppRoutes.penalty(a.id)), child: Text(a.penalty == null ? '벌칙 정하기' : '벌칙 바꾸기')),
+              ],
+              child: const GamIcon('ic_dots_vertical', size: 22),
+            )
+          else
+            const GamIcon('ic_dots_vertical', size: 22),
           const Spacer(),
           if (live)
             PillButton(

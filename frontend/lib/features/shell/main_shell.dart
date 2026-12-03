@@ -31,7 +31,11 @@ class MainShell extends StatelessWidget {
             child: Center(
               child: GamBottomBar(
                 currentIndex: index,
-                onTab: (i) => shell.goBranch(i, initialLocation: i == index),
+                onTab: (i) {
+                  // 탭을 옮길 때마다 목록을 다시 읽어 다른 사람이 만든 약속도 보이게 한다.
+                  context.read<AppointmentRepository>().refresh();
+                  shell.goBranch(i, initialLocation: i == index);
+                },
                 onAdd: switch (index) {
                   0 => () => pickGroupThenCreate(context),
                   1 => () => context.push(AppRoutes.createGroup),
