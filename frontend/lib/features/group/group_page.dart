@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -16,6 +15,7 @@ import '../../core/widgets/gam/pink_frame.dart';
 import '../../data/models/appointment.dart';
 import '../../data/models/group.dart';
 import '../../data/repositories/appointment_repository.dart';
+import '../invite/copy_group_invite.dart';
 
 /// 폴더 클릭화면 / 그룹 초기화면. 그룹 정보와 그 안의 약속들.
 class GroupPage extends StatefulWidget {
@@ -127,10 +127,7 @@ class GroupHeader extends StatelessWidget {
         ),
       ]);
 
-  static void _copyInvite(BuildContext context, Group group) {
-    Clipboard.setData(ClipboardData(text: 'https://gamgam.app/group/${group.id}'));
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('그룹 초대 링크를 복사했어요')));
-  }
+  static void _copyInvite(BuildContext context, Group group) => copyGroupInvite(context, group.id);
 }
 
 Map<AppointmentFilter, int> filterCounts(List<Appointment> all) => {

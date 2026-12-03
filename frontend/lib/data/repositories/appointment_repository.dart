@@ -44,6 +44,13 @@ abstract class AppointmentRepository extends ChangeNotifier {
 
   Future<Group> createGroup(String name);
 
+  /// 그룹 초대 링크. 팀 정책상 약속이 아니라 그룹(방)으로만 초대한다.
+  Future<String> groupInviteLink(String groupId);
+
+  /// 그룹 초대 코드로 들어가고 그 그룹 id를 돌려준다. 이미 들어가 있어도 성공이다.
+  /// 잘못됐거나 재발급으로 폐기된 코드면 예외를 던진다.
+  Future<String> joinGroup(String inviteCode);
+
   /// 이름만 정해서 그룹 안에 약속을 만든다. 시간·장소는 약속 상세에서 투표로 정한다.
   Future<Appointment> createAppointment({required String groupId, required String name});
 

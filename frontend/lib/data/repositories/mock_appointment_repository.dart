@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../api/api_client.dart';
 import '../mock/mock_data.dart';
 import '../models/appointment.dart';
 import '../models/decision_template.dart';
@@ -63,6 +64,21 @@ class MockAppointmentRepository extends AppointmentRepository {
     _groups[group.id] = group;
     notifyListeners();
     return group;
+  }
+
+  /// 목업 그룹은 그룹 id를 초대 코드로 쓴다.
+  @override
+  Future<String> groupInviteLink(String groupId) async => 'https://gamgam.app/rooms/invite/$groupId';
+
+  @override
+  Future<String> joinGroup(String inviteCode) async {
+    await Future.delayed(_latency);
+    final group = _groups[inviteCode.trim()];
+    // 서버와 같은 모양으로 거절한다.
+    if (group == null) throw const ApiException(404, 'INVALID_INVITE_CODE', '잘못된 초대 코드예요.');
+    if (!group.members.any((m) => m.id == me.id)) _groups[group.id] = group.copyWith(members: [...group.members, me]);
+    notifyListeners();
+    return group.id;
   }
 
   @override

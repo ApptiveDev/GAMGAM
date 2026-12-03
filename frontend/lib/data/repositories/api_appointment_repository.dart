@@ -71,6 +71,23 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
     return findGroup(json['id'] as String)!;
   }
 
+  /// 그룹 초대 링크(`GET /rooms/{id}/invite`). 처음 부르면 서버가 코드를 만든다.
+  @override
+  Future<String> groupInviteLink(String groupId) async {
+    if (!isServerGroup(groupId)) return super.groupInviteLink(groupId);
+    final json = await client.get('/api/v1/rooms/$groupId/invite') as Map<String, dynamic>;
+    return json['shareUrl'] as String;
+  }
+
+  /// 초대 코드로 방 가입(`POST /rooms/join`). 방의 약속도 보이도록 목록을 다시 읽는다.
+  @override
+  Future<String> joinGroup(String inviteCode) async {
+    final json = await client.post('/api/v1/rooms/join', {'inviteCode': inviteCode.trim()}) as Map<String, dynamic>;
+    _mergeRooms([json]);
+    await load();
+    return json['id'] as String;
+  }
+
   /// 그룹 안 약속 만들기. 이름만 보낸다. 템플릿을 보내면 서버가 후보를 2개 이상 요구해서(#42)
   /// 이름만 보내야 시간·장소 후보가 빈 조율 중 약속이 생기고, 후보는 약속 상세에서 투표로 정한다.
   @override

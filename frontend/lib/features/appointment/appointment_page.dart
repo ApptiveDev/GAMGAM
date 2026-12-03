@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -21,6 +20,7 @@ import '../../data/models/place.dart';
 import '../../data/repositories/api_appointment_repository.dart';
 import '../../data/repositories/appointment_repository.dart';
 import '../../data/repositories/live_location_repository.dart';
+import '../invite/copy_group_invite.dart';
 import '../live_map/open_live_map.dart';
 import 'confirm_page.dart';
 import 'vote_messages.dart';
@@ -520,10 +520,7 @@ class _Header extends StatelessWidget {
     ]);
   }
 
-  static void _copyInvite(BuildContext context, Appointment a) {
-    Clipboard.setData(ClipboardData(text: context.read<AppointmentRepository>().inviteLink(a)));
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('초대 링크를 복사했어요')));
-  }
+  static void _copyInvite(BuildContext context, Appointment a) => copyGroupInvite(context, a.groupId);
 }
 
 /// 투표 중인 섹션 제목 아래 "방금 전 · 30분 후 종료". 남은 시간이 줄어들도록 30초마다 다시 그린다.

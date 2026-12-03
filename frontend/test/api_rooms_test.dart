@@ -127,6 +127,32 @@ void main() {
     expect(a.penalty, '밥값 더 내기');
   });
 
+  test('그룹 초대 링크는 서버 shareUrl, 초대 코드로 들어가면 그 방과 약속이 보인다', () async {
+    final routes = <String, Object?>{
+      'GET /api/v1/rooms': [room],
+      'GET /api/v1/rooms/r1/invite': {'roomId': 'r1', 'inviteCode': 'c-1', 'shareUrl': 'https://gamgam.app/rooms/invite/c-1'},
+    };
+    final (repo, calls) = await load(routes);
+    expect(await repo.groupInviteLink('r1'), 'https://gamgam.app/rooms/invite/c-1');
+
+    const joined = {'id': 'r9', 'name': '밴드부', 'ownerId': 'u-2', 'memberCount': 3, 'createdAt': '2026-12-01T00:00:00Z'};
+    routes['POST /api/v1/rooms/join'] = joined;
+    routes['GET /api/v1/rooms'] = [room, joined];
+    routes['GET /api/v1/appointments'] = [
+      {...appointment(name: '합주'), 'id': 'a9', 'roomId': 'r9', 'hostId': 'u-2'},
+    ];
+    expect(await repo.joinGroup(' c-9 '), 'r9');
+    expect(calls, contains('POST /api/v1/rooms/join {"inviteCode":"c-9"}'));
+    expect(repo.appointmentsIn('r9').map((a) => a.name), ['합주']);
+  });
+
+  test('폐기된 초대 코드는 404로 거절된다', () async {
+    final (repo, _) = await load({
+      'POST /api/v1/rooms/join': http.Response(jsonEncode({'success': false, 'code': 'INVALID_INVITE_CODE'}), 404),
+    });
+    await expectLater(repo.joinGroup('old'), throwsA(isA<ApiException>().having((e) => e.statusCode, 'statusCode', 404)));
+  });
+
 }
 
 http.Response _ok(Object? data) =>
