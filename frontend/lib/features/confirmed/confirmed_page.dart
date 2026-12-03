@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -12,6 +11,7 @@ import '../../core/widgets/layout.dart';
 import '../../core/widgets/tags.dart';
 import '../../data/models/appointment.dart';
 import '../../data/repositories/appointment_repository.dart';
+import '../invite/copy_group_invite.dart';
 
 /// 05 · 확정 완료 + 공유 (웹에서 열면 앱 설치 유도)
 class ConfirmedPage extends StatelessWidget {
@@ -52,11 +52,8 @@ class ConfirmedPage extends StatelessWidget {
         const SizedBox(height: 8),
         OutlinedButton(
           // TODO: 카카오톡 공유 SDK 연결. 지금은 링크 복사로 대신한다.
-          onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: repo.inviteLink(a)));
-            if (!context.mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('링크를 복사했어요. 카카오톡에 붙여넣어 보내주세요')));
-          },
+          // 팀 정책상 약속이 아니라 이 약속이 든 그룹으로 초대한다.
+          onPressed: () => copyGroupInvite(context, a.groupId),
           child: const Text('카카오톡으로 공유'),
         ),
       ]),
