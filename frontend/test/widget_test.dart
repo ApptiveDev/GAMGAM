@@ -51,7 +51,7 @@ void main() {
   testWidgets('홈: 인사, 가장 가까운 약속 카운트다운, 내 약속 카드', (tester) async {
     await open(tester);
 
-    expect(find.text('Hello,\n예은.'), findsOneWidget);
+    expect(find.text('Hello,\nthere.'), findsOneWidget, reason: '홈 인사는 이름 대신 고정 문구다');
     expect(find.text('약속까지'), findsNothing, reason: '약속 이름과 한 줄로 붙어 있다');
     expect(find.textContaining('홍대 저녁 모임'), findsWidgets);
     expect(find.text('토요일 등산'), findsOneWidget);

@@ -7,7 +7,6 @@ import '../../core/theme/gam_colors.dart';
 import '../../core/theme/gam_text.dart';
 import '../../core/widgets/gam/folder_thumbnail.dart';
 import '../../core/widgets/gam/gam_buttons.dart';
-import '../../core/widgets/gam/pink_frame.dart';
 import '../../data/repositories/appointment_repository.dart';
 
 /// 하단 탭: 홈 / 그룹 / 내정보. 바는 화면 위에 떠 있고 오른쪽 "+"는 탭마다 하는 일이 다르다.
@@ -25,7 +24,8 @@ class MainShell extends StatelessWidget {
         Positioned(
           left: 0,
           right: 0,
-          bottom: PinkFrame.inset + 29,
+          // Figma 메인화면: 바 아래가 화면 아래에서 29.
+          bottom: 29,
           child: SafeArea(
             top: false,
             child: Center(

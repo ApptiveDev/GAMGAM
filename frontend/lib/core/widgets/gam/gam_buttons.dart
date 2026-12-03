@@ -109,7 +109,8 @@ class GamBottomBar extends StatelessWidget {
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             Container(
               width: 233.182,
-              padding: const EdgeInsets.symmetric(horizontal: 22),
+              // Figma: 아이콘(24.9)이 바 끝에서 34.9 안쪽. 누르는 칸이 44라 그만큼 덜 준다.
+              padding: const EdgeInsets.symmetric(horizontal: 34.915 - (44 - 24.939) / 2),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(28.68),

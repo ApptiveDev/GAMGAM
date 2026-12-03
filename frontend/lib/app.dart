@@ -87,9 +87,34 @@ class _GamgamAppState extends State<GamgamApp> {
           locale: const Locale('ko'),
           supportedLocales: const [Locale('ko')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          builder: (context, child) => _PhoneWidth(child: child!),
+          builder: (context, child) => _PhoneWidth(child: _StatusBarSpace(child: child!)),
         ),
       );
+}
+
+/// 화면 맨 위에 휴대폰 상단 바(시계·배터리) 자리를 늘 비워 둔다.
+/// 베타는 웹으로 배포돼서 휴대폰 브라우저·홈 화면 앱에서는 상단 inset이 0으로 와 글자가 맨 위에 붙는다.
+/// 앱 전체 SafeArea가 이 값을 쓰므로 여기서 최소값만 채워 준다. 기기가 더 큰 값을 주면(노치 등) 그 값을 쓴다.
+class _StatusBarSpace extends StatelessWidget {
+  const _StatusBarSpace({required this.child});
+
+  final Widget child;
+
+  /// Figma 휴대폰 프레임의 상단 바(9:41·배터리) 높이.
+  static const minTop = 42.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    if (media.padding.top >= minTop) return child;
+    return MediaQuery(
+      data: media.copyWith(
+        padding: media.padding.copyWith(top: minTop),
+        viewPadding: media.viewPadding.copyWith(top: minTop < media.viewPadding.top ? media.viewPadding.top : minTop),
+      ),
+      child: child,
+    );
+  }
 }
 
 /// 화면은 휴대폰 세로 화면(Figma 360 폭) 기준이다. 웹·태블릿처럼 넓은 창에서는 가운데에 휴대폰 폭으로만 그린다.
