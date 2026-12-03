@@ -512,11 +512,15 @@ class _TimeWheelState extends State<TimeWheel> {
     widget.onChanged(DateTime(v.year, v.month, v.day, _hour % 12 + (_pm ? 12 : 0), _minute));
   }
 
-  /// 시 휠이 마지막으로 가리킨 날 인덱스(looping이라 음수·큰 수도 온다).
+  /// 시 휠이 마지막으로 가리킨 날 인덱스(looping이라 음수·큰 수도 된다).
   late int _hourRaw = _hour - 1;
 
-  /// 시를 돌리다 11↔12를 지나면 오전/오후를 뒤집는다(시계처럼 11:55 → 12:00이 오전 → 오후).
-  void _onHour(int raw) {
+  /// 시를 돌리다 12시 ↔ 1시를 지나면 오전/오후를 뒤집는다.
+  /// looping 휠의 onSelectedItemChanged는 `index % 12`로 접힌 값만 주므로(12→1이 11→0으로 보여
+  /// 거꾸로 11칸 돈 것처럼 읽힌다) 접히지 않은 컨트롤러 값으로 방향과 거리를 센다.
+  void _onHour(int _) {
+    final raw = _hourCtrl.selectedItem;
+    if (raw == _hourRaw) return;
     var pm = _pm;
     final step = raw > _hourRaw ? 1 : -1;
     for (var r = _hourRaw; r != raw; r += step) {
