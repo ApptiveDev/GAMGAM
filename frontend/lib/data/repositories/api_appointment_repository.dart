@@ -125,6 +125,25 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
 
   static const _thresholds = {5: 'FIVE', 10: 'TEN', 15: 'FIFTEEN'};
 
+  /// 추천 장소 분류 칩 → 서버 추천 맥락. 서버에 없는 분류(데이트·카페 등)는 아직 목업 장소를 보여준다.
+  static const _placeContexts = {'선배와 식사': 'SENIOR', '동료': 'COLLEAGUES', '친구와 식사': 'FRIENDS', '최근 추가한 장소': 'RECENT'};
+
+  /// 추천 장소(`GET …/recommendations`). 내가 저장한 장소와 같은 방의 장소 기록에서 고른다.
+  /// 도보 시간은 서버가 직선거리로 계산한 참고값이다.
+  @override
+  Future<List<Place>> recommendPlaces({String? appointmentId, required String category}) async {
+    final context = _placeContexts[category];
+    if (context == null) return super.recommendPlaces(appointmentId: appointmentId, category: category);
+    final base = appointmentId != null && isServerAppointment(appointmentId)
+        ? '/api/v1/appointments/$appointmentId/recommendations'
+        : '/api/v1/places/recommendations';
+    final data = await client.get('$base?context=$context') as List<dynamic>;
+    return [
+      for (final r in data.cast<Map<String, dynamic>>())
+        _place(r['place'] as Map<String, dynamic>, walkMinutes: r['estimatedWalkMinutes'] as int?),
+    ];
+  }
+
   /// 서버가 받는 값 중 가장 가까운 지각 기준.
   String _thresholdName(int minutes) =>
       _thresholds[_thresholds.keys.reduce((a, b) => (a - minutes).abs() <= (b - minutes).abs() ? a : b)]!;
@@ -428,6 +447,7 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
         if (place.category.isNotEmpty) 'category': place.category,
         'providerId': place.providerId,
         'mapUrl': place.mapUrl,
+        if (place.imageUrl != null) 'imageUrl': place.imageUrl,
       };
 
   /// 서버 user id 중 로그인한 나는 앱의 [me]로 바꿔 넣는다. 화면은 [me]의 id로 나를 찾는다.
@@ -521,7 +541,7 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
   int _thresholdMinutes(Object? name) =>
       _thresholds.entries.where((e) => e.value == name).firstOrNull?.key ?? 10; // Appointment 기본값과 같다.
 
-  Place _place(Map<String, dynamic> json) {
+  Place _place(Map<String, dynamic> json, {int? walkMinutes}) {
     final latitude = json['latitude'] as num?;
     final longitude = json['longitude'] as num?;
     return Place(
@@ -531,6 +551,8 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
       category: json['category'] as String? ?? '',
       providerId: json['providerId'] as String?,
       mapUrl: json['mapUrl'] as String?,
+      imageUrl: json['imageUrl'] as String?,
+      walkMinutes: walkMinutes,
     );
   }
 

@@ -334,6 +334,12 @@ class MockAppointmentRepository extends AppointmentRepository {
   @override
   Future<void> refresh() async {}
 
+  @override
+  Future<List<Place>> recommendPlaces({String? appointmentId, required String category}) async => [
+        for (final (place, tags) in MockData.nearbyPlaces)
+          if (tags.contains(category)) place,
+      ];
+
   /// 목업은 디자인 시안과 같은 흐림 28°C.
   @override
   Future<({double temperature, int code})?> weatherOf(String appointmentId) async => (temperature: 28.0, code: 3);

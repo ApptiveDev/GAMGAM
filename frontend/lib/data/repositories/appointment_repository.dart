@@ -39,6 +39,10 @@ abstract class AppointmentRepository extends ChangeNotifier {
   /// 장소에 좌표가 없거나 날씨를 받아오지 못하면 null.
   Future<({double temperature, int code})?> weatherOf(String appointmentId);
 
+  /// 추천 장소 페이지의 분류별 장소. [appointmentId]가 있으면 같은 방에서 갔던 장소도 섞는다.
+  /// 서버 추천이 없으면 빈 목록이고, 불러오지 못하면 예외를 던진다.
+  Future<List<Place>> recommendPlaces({String? appointmentId, required String category});
+
   /// 초대 링크 (카카오톡 공유, 복사용).
   String inviteLink(Appointment appointment);
 

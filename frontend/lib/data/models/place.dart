@@ -8,6 +8,7 @@ class Place {
     this.category = '',
     this.walkMinutes,
     this.imageAsset,
+    this.imageUrl,
     this.address = '',
     this.providerId,
     this.mapUrl,
@@ -29,6 +30,9 @@ class Place {
 
   /// 장소 썸네일 (앱 번들 이미지).
   final String? imageAsset;
+
+  /// 서버 장소 사진 주소. 카카오 검색 결과는 사진이 없어 null일 때가 많다.
+  final String? imageUrl;
 
   /// 확정 화면에 보여줄 전체 주소. 없으면 [description].
   final String address;

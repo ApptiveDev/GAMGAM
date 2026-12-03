@@ -153,6 +153,28 @@ void main() {
     await expectLater(repo.joinGroup('old'), throwsA(isA<ApiException>().having((e) => e.statusCode, 'statusCode', 404)));
   });
 
+  test('추천 장소는 분류에 맞는 맥락으로 부르고 사진·분류·도보 시간을 읽는다', () async {
+    final (repo, calls) = await load({
+      'GET /api/v1/rooms': [room],
+      'GET /api/v1/appointments': [appointment()],
+      'GET /api/v1/appointments/a1/recommendations': [
+        {
+          'place': {'name': '성수다락', 'latitude': 37.5, 'longitude': 127.0, 'category': '양식', 'imageUrl': 'https://img/1.jpg'},
+          'distanceMeters': 640,
+          'estimatedWalkMinutes': 8,
+          'source': 'ROOM_HISTORY',
+        },
+      ],
+    });
+
+    final [recommended] = await repo.recommendPlaces(appointmentId: 'a1', category: '친구와 식사');
+    expect(calls.single, 'GET /api/v1/appointments/a1/recommendations?context=FRIENDS');
+    expect((recommended.name, recommended.category, recommended.walkMinutes, recommended.imageUrl), ('성수다락', '양식', 8, 'https://img/1.jpg'));
+
+    calls.clear();
+    await repo.recommendPlaces(category: '카페');
+    expect(calls, isEmpty, reason: '서버에 없는 분류는 아직 목업 장소를 쓴다');
+  });
 }
 
 http.Response _ok(Object? data) =>
