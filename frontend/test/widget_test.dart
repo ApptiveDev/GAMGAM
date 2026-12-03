@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gamgam/app.dart';
+import 'package:gamgam/core/widgets/gam/gam_icon.dart';
 import 'package:gamgam/data/models/appointment.dart';
 import 'package:gamgam/data/models/place.dart';
 import 'package:gamgam/data/models/vote_settings.dart';
@@ -210,6 +212,33 @@ void main() {
     expect(find.text('Time Left'), findsOneWidget);
     expect(find.text('총 8명'), findsOneWidget);
     expect(find.text('이몸 도착 완료'), findsOneWidget);
+  });
+
+  testWidgets('클립보드가 막혀 복사가 실패하면 초대 링크를 창으로 보여준다', (tester) async {
+    // https가 아닌 개발용 IP 주소의 웹처럼 클립보드 쓰기가 늘 실패한다.
+    var copyCalls = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copyCalls++;
+        throw PlatformException(code: 'copy_fail');
+      }
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await open(tester, at: '/groups/g-aptive');
+
+    await tester.tap(find.byWidgetPredicate((w) => w is GamIcon && w.name == 'ic_share'));
+    await tester.pumpAndSettle();
+    expect(copyCalls, 1);
+    expect(find.text('그룹 초대 링크'), findsOneWidget);
+    expect(find.text('https://gamgam.app/rooms/invite/g-aptive'), findsOneWidget);
+
+    // 창의 "복사"도 실패하면 직접 복사하라고 안내하고 창은 그대로 둔다.
+    await tester.tap(find.text('복사'));
+    await tester.pumpAndSettle();
+    expect(copyCalls, 2);
+    expect(find.text('복사하지 못했어요. 링크를 길게 눌러 직접 복사해 주세요'), findsOneWidget);
+    expect(find.text('그룹 초대 링크'), findsOneWidget);
   });
 
   testWidgets('약속장이 아니면 약속 이름 변경 버튼이 없다', (tester) async {
