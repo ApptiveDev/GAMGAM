@@ -1,3 +1,4 @@
+import '../../core/utils/date_text.dart';
 import 'decision_template.dart';
 import 'participant.dart';
 import 'place.dart';
@@ -38,6 +39,8 @@ class Appointment {
     this.placeVoteStartedAt,
     this.placeVoteEndsAt,
     this.regardlessIds = const [],
+    this.sharingMinutesBefore = 30,
+    this.sharingMinutesAfter = 30,
   });
 
   final String id;
@@ -95,6 +98,18 @@ class Appointment {
   /// 시간·장소 상관없이 참여한 사람. 투표하지 않아도 참여자다(서버에서는 후보 투표와 함께 고를 수 없다).
   final List<String> regardlessIds;
 
+  /// 위치 공유 창: 약속 [sharingMinutesBefore]분 전부터 [sharingMinutesAfter]분 후까지.
+  /// 서버 `locationSharing`(startMinutesBefore·maxMinutesAfter)을 따르고, 기본은 서버와 같은 전후 30분이다.
+  /// 창 밖에서는 서버가 위치·지도·도착 요청을 거절한다.
+  final int sharingMinutesBefore;
+  final int sharingMinutesAfter;
+
+  /// "약속 30분 전부터 30분 후까지"
+  String get sharingWindowText => '약속 ${DateText.minutes(sharingMinutesBefore)} 전부터 ${DateText.minutes(sharingMinutesAfter)} 후까지';
+
+  DateTime? get sharingStartsAt => confirmedTime?.subtract(Duration(minutes: sharingMinutesBefore));
+  DateTime? get sharingEndsAt => confirmedTime?.add(Duration(minutes: sharingMinutesAfter));
+
   bool get isCoordinating => status == AppointmentStatus.coordinating;
   bool get isConfirmed => status == AppointmentStatus.confirmed;
   bool get isCompleted => status == AppointmentStatus.completed;
@@ -137,11 +152,11 @@ class Appointment {
     return participants.where((p) => !voted.contains(p.id)).length;
   }
 
-  /// 약속 2시간 전부터 약속 시각까지 = 위치 공유 창.
+  /// 지금이 위치 공유 창([sharingStartsAt]~[sharingEndsAt]) 안인지.
   bool isSharingLocation(DateTime now) {
-    final t = confirmedTime;
-    if (!isConfirmed || t == null) return false;
-    return now.isAfter(t.subtract(const Duration(hours: 2))) && now.isBefore(t);
+    final start = sharingStartsAt, end = sharingEndsAt;
+    if (!isConfirmed || start == null || end == null) return false;
+    return !now.isBefore(start) && now.isBefore(end);
   }
 
   static VoteOption<T>? _leader<T>(List<VoteOption<T>> options) {
@@ -205,5 +220,7 @@ class Appointment {
         placeVoteStartedAt: placeVoteStartedAt ?? this.placeVoteStartedAt,
         placeVoteEndsAt: placeVoteEndsAt ?? this.placeVoteEndsAt,
         regardlessIds: regardlessIds ?? this.regardlessIds,
+        sharingMinutesBefore: sharingMinutesBefore,
+        sharingMinutesAfter: sharingMinutesAfter,
       );
 }

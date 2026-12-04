@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gamgam/data/api/api_client.dart';
+import 'package:gamgam/data/models/geo_point.dart';
 import 'package:gamgam/data/models/place.dart';
 import 'package:gamgam/data/models/vote_settings.dart';
 import 'package:gamgam/data/repositories/api_appointment_repository.dart';
@@ -18,6 +19,7 @@ void main() {
     Map<String, dynamic>? votes,
     Map<String, dynamic>? confirmed,
     Map<String, dynamic>? weather,
+    Map<String, dynamic>? searchResult,
     bool pollHasVotes = false,
     List<String>? calls,
   }) {
@@ -25,13 +27,15 @@ void main() {
         http.Response.bytes(utf8.encode(jsonEncode({'success': true, 'data': data})), 200, headers: {'content-type': 'application/json'});
     return ApiClient(
       client: MockClient((request) async {
-        calls?.add('${request.method} ${request.url.path} ${request.body}'.trim());
+        final query = request.url.hasQuery ? '?${request.url.query}' : '';
+        calls?.add('${request.method} ${request.url.path}$query ${request.body}'.trim());
         return switch (request.url.path) {
           '/api/v1/auth/login' => ok({
               'accessToken': 'token',
               'user': {'id': 'u-me', 'name': '예은'},
             }),
-          final path when path.contains('/confirm/') => ok(confirmed),
+          final path when path.contains('/confirm/') || path.endsWith('/complete') => ok(confirmed),
+          '/api/v1/places/search' => ok(searchResult),
           final path when request.method == 'PUT' && path.contains('/polls/') =>
             pollHasVotes ? http.Response(jsonEncode({'success': false, 'code': 'POLL_HAS_VOTES'}), 409) : ok(votes),
           final path when request.method == 'DELETE' && path.contains('-candidates/') => ok(votes),
@@ -518,5 +522,81 @@ void main() {
       expect(voteErrorMessage(const ApiException(403, 'APPOINTMENT_HOST_ONLY', null)), '이 투표는 약속장만 후보를 추가할 수 있어요');
       expect(voteErrorMessage(Exception('network')), '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요');
     });
+  });
+
+  test('약속의 위치 공유 창(locationSharing)을 읽고, 없으면 서버 기본 전후 30분으로 둔다 (#43)', () async {
+    final client = fakeServer([
+      {
+        'id': 'a1',
+        'name': '설정 있음',
+        'template': 'ALL',
+        'status': 'CONFIRMED',
+        'hostId': 'u-me',
+        'locationSharing': {'startMinutesBefore': 60, 'maxMinutesAfter': 15},
+      },
+      {'id': 'a2', 'name': '설정 없음', 'template': 'ALL', 'status': 'CONFIRMED', 'hostId': 'u-me'},
+    ]);
+    await client.login('a@gamgam.dev', 'password1');
+    final repo = ApiAppointmentRepository(client: client);
+    await repo.load();
+
+    expect((repo.findById('a1')!.sharingMinutesBefore, repo.findById('a1')!.sharingMinutesAfter), (60, 15));
+    expect((repo.findById('a2')!.sharingMinutesBefore, repo.findById('a2')!.sharingMinutesAfter), (30, 30));
+  });
+
+  test('정산 완료는 서버에 완료를 요청하고 응답 상태로 지난 약속이 된다 (#43)', () async {
+    final calls = <String>[];
+    final client = fakeServer(
+      [
+        {'id': 'a1', 'name': '토요일 등산', 'template': 'ALL', 'status': 'CONFIRMED', 'hostId': 'u-me'},
+      ],
+      confirmed: {'id': 'a1', 'name': '토요일 등산', 'template': 'ALL', 'status': 'COMPLETED', 'hostId': 'u-me'},
+      calls: calls,
+    );
+    await client.login('a@gamgam.dev', 'password1');
+    final repo = ApiAppointmentRepository(client: client);
+    await repo.load();
+
+    await repo.complete('a1', lateCount: 1);
+
+    expect(calls, contains('POST /api/v1/appointments/a1/complete'));
+    final a = repo.findById('a1')!;
+    expect(a.isCompleted, isTrue);
+    expect(a.lateCount, 1);
+  });
+
+  test('장소 검색은 검색어와 근처 좌표를 보내고 결과·출처를 읽는다 (#43)', () async {
+    final calls = <String>[];
+    final client = fakeServer(
+      [],
+      searchResult: {
+        'items': [
+          {
+            'name': '홍대입구역 2호선',
+            'latitude': 37.5572,
+            'longitude': 126.9245,
+            'address': '서울 마포구 양화로 160',
+            'category': '지하철역',
+            'providerId': 'kakao-21160',
+            'mapUrl': 'https://place.map.kakao.com/21160',
+          },
+        ],
+        'page': 1,
+        'hasNext': false,
+        'attribution': 'Kakao',
+      },
+      calls: calls,
+    );
+    await client.login('a@gamgam.dev', 'password1');
+    final repo = ApiAppointmentRepository(client: client);
+
+    final result = await repo.searchPlaces('홍대 입구', near: const GeoPoint(37.55, 126.92));
+
+    expect(calls, contains('GET /api/v1/places/search?query=%ED%99%8D%EB%8C%80+%EC%9E%85%EA%B5%AC&latitude=37.55&longitude=126.92'));
+    final place = result.places.single;
+    expect(place.name, '홍대입구역 2호선');
+    expect(place.location!.latitude, 37.5572);
+    expect((place.category, place.address, place.providerId), ('지하철역', '서울 마포구 양화로 160', 'kakao-21160'));
+    expect(result.attribution, 'Kakao');
   });
 }

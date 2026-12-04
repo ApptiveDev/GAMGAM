@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/appointment.dart';
 import '../models/decision_template.dart';
+import '../models/geo_point.dart';
 import '../models/group.dart';
 import '../models/participant.dart';
 import '../models/place.dart';
@@ -55,6 +56,10 @@ abstract class AppointmentRepository extends ChangeNotifier {
   /// 분류별 장소. [appointmentId]가 있으면 같은 방에서 갔던 장소도 섞는다.
   /// 서버 추천이 없으면 빈 목록이고, 불러오지 못하면 예외를 던진다.
   Future<List<Place>> recommendPlaces({String? appointmentId, required String category});
+
+  /// 장소·주소 검색(카카오). [near]가 있으면 그 근처부터 찾는다.
+  /// [attribution]은 데이터 출처로, 결과와 함께 화면에 보여줘야 한다. 서버 검색 기능이 꺼져 있으면 예외(503).
+  Future<({List<Place> places, String? attribution})> searchPlaces(String query, {GeoPoint? near});
 
   /// 초대 링크 (카카오톡 공유, 복사용).
   String inviteLink(Appointment appointment);

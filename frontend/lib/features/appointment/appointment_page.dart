@@ -36,7 +36,7 @@ import 'widgets/time_pick_parts.dart';
 /// - 약속 생성 초기화면: 시간·장소 후보가 없다.
 /// - 시간 및 장소 투표: 후보를 고르고 투표한다.
 /// - 투표 종료 후 약속 확정화면: 시간·장소가 정해졌다.
-/// - 약속 확정이후 화면 최종: 위치 공유 시간(약속 2시간 전)부터. 지도·남은 시간·도착 현황.
+/// - 약속 확정이후 화면 최종: 위치 공유 창(기본 약속 30분 전)부터. 지도·남은 시간·도착 현황.
 class AppointmentPage extends StatefulWidget {
   const AppointmentPage({super.key, required this.appointmentId});
 
@@ -92,7 +92,9 @@ class _AppointmentPageState extends State<AppointmentPage> {
       return _fetching ? const PinkFrame(child: Center(child: CircularProgressIndicator(color: Colors.white))) : const _MissingAppointment();
     }
     final now = DateTime.now();
-    final live = a.isConfirmed && a.confirmedTime != null && now.isAfter(a.confirmedTime!.subtract(const Duration(hours: 2)));
+    // 위치 공유 창이 열린 뒤부터 당일 화면(지도·남은 시간·도착 현황)으로 바뀐다.
+    final startsAt = a.sharingStartsAt;
+    final live = a.isConfirmed && startsAt != null && !now.isBefore(startsAt);
 
     return PinkFrame(
       scrollWith: _scroll,
@@ -257,9 +259,9 @@ class _AppointmentPageState extends State<AppointmentPage> {
         if (!a.timeVoteSettings.multiple) _pickedTimes.clear();
         _pickedTimes.add(id);
       }),
-      onVote: () {
-        _send(() => repo.voteTimes(a.id, {..._pickedTimes}));
-        setState(_pickedTimes.clear);
+      // 실패하면 고른 후보를 그대로 둬서 다시 누를 수 있게 한다.
+      onVote: () async {
+        if (await _send(() => repo.voteTimes(a.id, {..._pickedTimes})) && mounted) setState(_pickedTimes.clear);
       },
       onAdd: a.canAddTimeOption(me) ? () => _addTimeOption(a) : null,
       onClose: host ? () => _close(a, time: true) : null,
@@ -295,9 +297,8 @@ class _AppointmentPageState extends State<AppointmentPage> {
       hasVoted: a.placeOptions.any((o) => o.votedBy(me)),
       selected: {if (_pickedPlace != null) _pickedPlace!},
       onSelect: (id) => setState(() => _pickedPlace = id),
-      onVote: () {
-        _send(() => repo.votePlace(a.id, _pickedPlace!));
-        setState(() => _pickedPlace = null);
+      onVote: () async {
+        if (await _send(() => repo.votePlace(a.id, _pickedPlace!)) && mounted) setState(() => _pickedPlace = null);
       },
       onAdd: a.canAddPlaceOption(me) ? () => _addPlaceOption(a) : null,
       onClose: host ? () => _close(a, time: false) : null,

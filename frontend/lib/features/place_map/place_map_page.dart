@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -8,6 +10,7 @@ import '../../core/widgets/gam/gam_icon.dart';
 import '../../core/widgets/gam/pink_frame.dart';
 import '../../data/models/geo_point.dart';
 import '../../data/models/place.dart';
+import 'place_search_page.dart';
 import 'widgets/pick_map_view.dart';
 
 /// 지도에서 위치를 골라 장소로 돌려준다. 확인을 누르면 고른 장소, 뒤로 가면 null. (Figma 장소정하기_지도)
@@ -29,8 +32,8 @@ class _PlaceMapPageState extends State<PlaceMapPage> {
   late GeoPoint _center = widget.initial?.location ?? GeoPoint.hongikUniv;
   GeoPoint? _me;
 
-  /// 지도를 한 번이라도 움직였는지. 움직이기 전에는 [PlaceMapPage.initial]을 그대로 보여준다.
-  var _moved = false;
+  /// 이름을 아는 장소(처음 받은 장소나 검색으로 고른 장소). 핀이 그 근처에 있는 동안 이 장소를 보여준다.
+  late Place? _named = widget.initial?.location == null ? null : widget.initial;
 
   @override
   void initState() {
@@ -63,11 +66,23 @@ class _PlaceMapPageState extends State<PlaceMapPage> {
     }
   }
 
+  /// 검색 버튼: 고른 장소로 지도를 옮기고, 하단에 그 장소의 이름·주소를 보여준다.
+  Future<void> _search() async {
+    final place = await openPlaceSearch(context, near: _center);
+    final location = place?.location;
+    if (place == null || location == null || !mounted) return;
+    setState(() {
+      _named = place;
+      _center = location;
+    });
+    _camera.moveTo(location);
+  }
+
   /// 지금 핀이 가리키는 장소.
-  /// 좌표 → 장소명·주소 변환 API가 아직 없어서 이름은 "선택한 위치", 설명은 좌표로 둔다.
+  /// 이름을 아는 장소 근처면 그 장소, 아니면 좌표 → 장소명·주소 변환 API가 아직 없어서 "선택한 위치"와 좌표로 둔다.
   Place get _picked {
-    final initial = widget.initial;
-    if (!_moved && initial != null && initial.location != null) return initial;
+    final named = _named;
+    if (named != null && _within(named.location!, _center, meters: 15)) return named;
     return Place(
       name: '선택한 위치',
       description: '${_center.latitude.toStringAsFixed(4)}, ${_center.longitude.toStringAsFixed(4)}',
@@ -87,10 +102,7 @@ class _PlaceMapPageState extends State<PlaceMapPage> {
               initialCenter: _center,
               myLocation: _me,
               camera: _camera,
-              onCenterChanged: (center) => setState(() {
-                _center = center;
-                _moved = true;
-              }),
+              onCenterChanged: (center) => setState(() => _center = center),
             ),
             const Center(child: _CenterPin()),
             SafeArea(
@@ -100,11 +112,7 @@ class _PlaceMapPageState extends State<PlaceMapPage> {
                 child: Row(children: [
                   _RoundButton(icon: 'ic_arrow_left_dark', tooltip: '뒤로', onTap: () => Navigator.of(context).pop()),
                   const Spacer(),
-                  _RoundButton(
-                    icon: 'ic_search_grey',
-                    tooltip: '장소 검색',
-                    onTap: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('장소 검색은 준비 중이에요'))),
-                  ),
+                  _RoundButton(icon: 'ic_search_grey', tooltip: '장소 검색', onTap: _search),
                 ]),
               ),
             ),
@@ -142,6 +150,14 @@ class _PlaceMapPageState extends State<PlaceMapPage> {
       ]),
     );
   }
+}
+
+/// 두 지점이 [meters] 안인지. 짧은 거리라 평면으로 어림한다.
+bool _within(GeoPoint a, GeoPoint b, {required double meters}) {
+  const metersPerDegree = 111320.0;
+  final dy = (a.latitude - b.latitude) * metersPerDegree;
+  final dx = (a.longitude - b.longitude) * metersPerDegree * cos(a.latitude * pi / 180);
+  return dx * dx + dy * dy <= meters * meters;
 }
 
 /// 화면 가운데 고정 핀: "선택 위치" 말풍선 + 줄기 + 분홍 점. 분홍 점 가운데가 지도 가운데에 오도록 위로 올린다.
