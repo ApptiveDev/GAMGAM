@@ -52,6 +52,21 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
     updateFromServer(appointmentId, (a) => a.copyWith(status: server.status, lateCount: lateCount));
   }
 
+  /// 장소·주소 검색(`GET /places/search`). 약속과 상관없는 API라 늘 서버에 묻는다.
+  @override
+  Future<({List<Place> places, String? attribution})> searchPlaces(String query, {GeoPoint? near}) async {
+    final params = {
+      'query': query,
+      if (near != null) 'latitude': '${near.latitude}',
+      if (near != null) 'longitude': '${near.longitude}',
+    };
+    final data = await client.get('/api/v1/places/search?${Uri(queryParameters: params).query}') as Map<String, dynamic>;
+    return (
+      places: [for (final item in (data['items'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>()) _place(item)],
+      attribution: data['attribution'] as String?,
+    );
+  }
+
   @override
   Future<({double temperature, int code})?> weatherOf(String appointmentId) async {
     if (!isServerAppointment(appointmentId)) return super.weatherOf(appointmentId);

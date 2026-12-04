@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/appointment.dart';
 import '../models/decision_template.dart';
+import '../models/geo_point.dart';
 import '../models/group.dart';
 import '../models/participant.dart';
 import '../models/place.dart';
@@ -35,6 +36,10 @@ abstract class AppointmentRepository extends ChangeNotifier {
   /// 확정 장소의 현재 날씨. 기온은 섭씨, code는 WMO 날씨 코드. 약속 시각의 예보가 아니다.
   /// 장소에 좌표가 없거나 날씨를 받아오지 못하면 null.
   Future<({double temperature, int code})?> weatherOf(String appointmentId);
+
+  /// 장소·주소 검색(카카오). [near]가 있으면 그 근처부터 찾는다.
+  /// [attribution]은 데이터 출처로, 결과와 함께 화면에 보여줘야 한다. 서버 검색 기능이 꺼져 있으면 예외(503).
+  Future<({List<Place> places, String? attribution})> searchPlaces(String query, {GeoPoint? near});
 
   /// 초대 링크 (카카오톡 공유, 복사용).
   String inviteLink(Appointment appointment);

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../mock/mock_data.dart';
 import '../models/appointment.dart';
 import '../models/decision_template.dart';
+import '../models/geo_point.dart';
 import '../models/group.dart';
 import '../models/participant.dart';
 import '../models/place.dart';
@@ -318,6 +319,16 @@ class MockAppointmentRepository extends AppointmentRepository {
   /// 목업은 디자인 시안과 같은 흐림 28°C.
   @override
   Future<({double temperature, int code})?> weatherOf(String appointmentId) async => (temperature: 28.0, code: 3);
+
+  /// 목업은 추천 장소 중 이름·분류에 검색어가 들어간 것.
+  @override
+  Future<({List<Place> places, String? attribution})> searchPlaces(String query, {GeoPoint? near}) async => (
+        places: [
+          for (final (place, _) in MockData.nearbyPlaces)
+            if (place.name.contains(query) || place.category.contains(query)) place,
+        ],
+        attribution: null,
+      );
 
   @override
   Future<void> confirm(String appointmentId) async {
