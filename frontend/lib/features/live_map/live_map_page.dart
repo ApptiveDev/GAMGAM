@@ -249,7 +249,7 @@ class _LiveMapPageState extends State<LiveMapPage> with SingleTickerProviderStat
   }
 }
 
-/// 위치 공유 창(약속 2시간 전) 밖에서 열었을 때.
+/// 위치 공유 창([Appointment.sharingStartsAt]~[Appointment.sharingEndsAt]) 밖에서 열었을 때.
 class _NotYet extends StatelessWidget {
   const _NotYet({required this.appointment, required this.onPreview});
 
@@ -258,14 +258,15 @@ class _NotYet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final time = appointment.time;
+    final startsAt = appointment.sharingStartsAt;
+    final endsAt = appointment.sharingEndsAt;
     final String subtitle;
-    if (appointment.isCompleted) {
+    if (appointment.isCompleted || (endsAt != null && !DateTime.now().isBefore(endsAt))) {
       subtitle = '이미 끝난 약속이에요.';
-    } else if (time == null || !appointment.isConfirmed) {
+    } else if (startsAt == null || !appointment.isConfirmed) {
       subtitle = '약속이 확정되면 당일에 친구들이 어디쯤 왔는지 볼 수 있어요.';
     } else {
-      subtitle = '${DateText.dateTime(time.subtract(const Duration(hours: 2)))}부터 친구들이 어디쯤 왔는지 볼 수 있어요.';
+      subtitle = '${DateText.dateTime(startsAt)}부터 친구들이 어디쯤 왔는지 볼 수 있어요.';
     }
     return Scaffold(
       appBar: const BackAppBar(title: '당일 지도'),
@@ -277,7 +278,10 @@ class _NotYet extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(14)),
-            child: const Text('위치는 약속 2시간 전부터 도착할 때까지만 공유돼요.\n평소엔 공유되지 않아요.', style: TextStyle(fontSize: 13, color: AppColors.textBody, height: 1.6)),
+            child: Text(
+              '위치는 ${appointment.sharingWindowText}만 공유돼요.\n평소엔 공유되지 않아요.',
+              style: const TextStyle(fontSize: 13, color: AppColors.textBody, height: 1.6),
+            ),
           ),
           // 개발 중에만: 당일이 아니어도 목업 시나리오를 돌려본다.
           if (kDebugMode && !appointment.isCompleted) ...[

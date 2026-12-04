@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -101,19 +102,33 @@ void main() {
 
     expect(s.statusMessages, {'me-local': '곧 가요'});
   });
-  test('지도 응답에서 친구 위치만 꺼내고, 좌표를 숨긴 사람은 null로 둔다', () {
-    final positions = ApiLiveLocationRepository.mapPositions({
+  test('내 GPS가 없어도 도착 현황 좌표로 친구 핀을 갱신하고, 숨기거나 60초 지난 좌표는 지운다 (#43)', () async {
+    final now = DateTime.now().toUtc();
+    final live = await startWith({
       'participants': [
-        {'id': 'u-me', 'self': true, 'latitude': 37.1, 'longitude': 127.1},
-        {'id': 'u-close', 'self': false, 'latitude': 37.2, 'longitude': 127.2},
+        // 내 핀은 기기 GPS로 넣으므로 서버 좌표는 쓰지 않는다.
+        {'id': 'u-me', 'state': 'EN_ROUTE', 'latitude': 37.1, 'longitude': 127.1, 'locationUpdatedAt': now.toIso8601String()},
+        {'id': 'u-2', 'state': 'EN_ROUTE', 'sharingEnabled': true, 'latitude': 37.2, 'longitude': 127.2, 'locationUpdatedAt': now.toIso8601String()},
         // 12월 1일 명세: BASIC은 다른 참여자에게 좌표를 주지 않는다.
-        {'id': 'u-basic', 'self': false, 'latitude': null, 'longitude': null},
+        {'id': 'u-3', 'state': 'EN_ROUTE', 'sharingEnabled': true, 'latitude': null, 'longitude': null},
+        // 서버가 좌표를 줬더라도 마지막 갱신이 2분 전이면 지운다.
+        {
+          'id': 'u-4',
+          'state': 'NOT_DEPARTED',
+          'sharingEnabled': true,
+          'latitude': 37.4,
+          'longitude': 127.4,
+          'locationUpdatedAt': now.subtract(const Duration(minutes: 2)).toIso8601String(),
+        },
       ],
-    });
+    }, []);
 
-    expect(positions.keys, ['u-close', 'u-basic']);
-    expect(positions['u-close']!.latitude, 37.2);
-    expect(positions['u-basic'], isNull);
+    final s = live.session('a1')!;
+    expect(s.byId('me-local')!.position, isNull);
+    expect(s.byId('u-2')!.position!.latitude, 37.2);
+    expect(s.byId('u-2')!.visibleOnMap, isTrue);
+    expect(s.byId('u-3')!.position, isNull);
+    expect(s.byId('u-4')!.position, isNull);
   });
 
   test('좌표가 없거나 응답에서 빠진 친구는 마지막 위치를 지우고, 내 위치는 그대로 둔다', () {
@@ -316,6 +331,87 @@ void main() {
       expect(received.single.note.text, '어디쯤이야?');
       expect(calls, containsAll(['PUT /api/v1/notifications/n2/read', 'PUT /api/v1/notifications/n1/read']));
       expect(calls, isNot(contains('PUT /api/v1/notifications/n0/read')));
+    });
+  });
+
+  group('위치 공유 끄기 (#43)', () {
+    /// 위치 업로드는 [upload]가 끝날 때까지 붙잡아 둔다. [deleteFails]면 해제 요청이 500으로 실패한다.
+    /// 위치·도착 현황·지도 요청은 "PUT /location"처럼 경로 끝만 [calls]에 남긴다.
+    Future<ApiLiveLocationRepository> start(List<String> calls, Completer<void> upload, {bool deleteFails = false}) async {
+      http.Response ok(Object? data) =>
+          http.Response.bytes(utf8.encode(jsonEncode({'success': true, 'data': data})), 200, headers: {'content-type': 'application/json'});
+      final client = ApiClient(
+        client: MockClient((request) async {
+          final path = request.url.path;
+          if (path == '/api/v1/auth/login') {
+            return ok({
+              'accessToken': 'token',
+              'user': {'id': 'u-me', 'name': '예은'},
+            });
+          }
+          final short = '${request.method} /${path.split('/').last}';
+          calls.add(short);
+          if (short == 'PUT /location') {
+            await upload.future;
+            calls.add('PUT /location 끝');
+          }
+          if (short == 'DELETE /location' && deleteFails) return http.Response(jsonEncode({'success': false, 'code': 'INTERNAL'}), 500);
+          return ok({'participants': <Object>[]});
+        }),
+      );
+      await client.login('a@gamgam.dev', 'password1');
+      final live = ApiLiveLocationRepository(
+        meId: 'me-local',
+        client: client,
+        isServerAppointment: (_) => true,
+        locate: () async => Position(
+          latitude: 37.5,
+          longitude: 126.9,
+          timestamp: DateTime.now(),
+          accuracy: 5,
+          altitude: 0,
+          altitudeAccuracy: 0,
+          heading: 0,
+          headingAccuracy: 0,
+          speed: 0,
+          speedAccuracy: 0,
+        ),
+      );
+      addTearDown(live.dispose);
+      await live.setShareLevel('a1', ShareLevel.close);
+      live.start(appointment);
+      return live;
+    }
+
+    test('끄면 보내는 중인 업로드가 끝난 뒤 해제하고, 그 뒤로는 내 위치를 올리지 않는다', () async {
+      final calls = <String>[];
+      final upload = Completer<void>();
+      final live = await start(calls, upload);
+      await pumpEventQueue();
+      expect(calls, contains('PUT /location'), reason: '지도를 열자마자 위치 업로드가 시작된다');
+
+      final off = live.setShareLevel('a1', ShareLevel.off);
+      await pumpEventQueue();
+      expect(calls, isNot(contains('DELETE /location')), reason: '업로드가 끝나기 전에는 해제하지 않는다');
+
+      upload.complete();
+      await off;
+      expect(calls.indexOf('DELETE /location'), greaterThan(calls.indexOf('PUT /location 끝')));
+      expect(live.shareLevelOf('a1'), ShareLevel.off);
+
+      calls.clear();
+      await live.syncNow('a1');
+      expect(calls, isNot(contains('PUT /location')));
+      expect(calls, contains('GET /map'), reason: '공유를 꺼도 친구 위치는 계속 받는다');
+    });
+
+    test('해제에 실패하면 이전 범위로 되돌리고 실패를 알린다', () async {
+      final upload = Completer<void>()..complete();
+      final live = await start([], upload, deleteFails: true);
+      await pumpEventQueue();
+
+      await expectLater(live.setShareLevel('a1', ShareLevel.off), throwsA(isA<ApiException>()));
+      expect(live.shareLevelOf('a1'), ShareLevel.close);
     });
   });
 }

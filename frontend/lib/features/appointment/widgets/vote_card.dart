@@ -233,7 +233,14 @@ class VoteCard extends StatelessWidget {
               ],
               Expanded(child: _CardButton('다시 투표하기', onTap: onRevote)),
             ]),
-          ] else
+          ] else if (onClose != null)
+            // 약속장은 투표하기 전에도 투표를 끝낼 수 있다.
+            Row(children: [
+              Expanded(child: _CardButton('투표 종료하기', onTap: onClose)),
+              const SizedBox(width: 10),
+              Expanded(child: _CardButton('투표하기', onTap: selected.isEmpty ? null : onVote)),
+            ])
+          else
             _CardButton('투표하기', onTap: selected.isEmpty ? null : onVote, expand: false),
         ]),
       );

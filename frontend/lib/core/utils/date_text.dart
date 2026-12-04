@@ -23,6 +23,13 @@ abstract final class DateText {
     return days > 0 ? 'D-$days' : 'D+${-days}';
   }
 
+  /// 30분 · 2시간 · 1시간 30분
+  static String minutes(int minutes) {
+    final h = minutes ~/ 60, m = minutes % 60;
+    if (h == 0) return '$m분';
+    return m == 0 ? '$h시간' : '$h시간 $m분';
+  }
+
   /// 방금 전 · 5분 전 · 3시간 전 · 2일 전
   static String ago(DateTime date, {DateTime? now}) {
     final passed = (now ?? DateTime.now()).difference(date);

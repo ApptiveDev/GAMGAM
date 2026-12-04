@@ -99,6 +99,8 @@ abstract final class MockData {
         status: AppointmentStatus.confirmed,
         participants: const [me, doyun, seoa, minjun, harin, jiwon, taemin, yuna],
         confirmedTime: now.add(const Duration(hours: 1, minutes: 42)),
+        // 목업 데모: 앱을 켜자마자 당일 지도를 볼 수 있게 공유 창을 2시간 전부터 연다(서버 기본은 30분 전).
+        sharingMinutesBefore: 120,
         confirmedPlace: const Place(
           name: '연남동 소금집 델리',
           description: '홍대입구역 3번 출구',

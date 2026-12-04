@@ -43,6 +43,30 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
     }
   }
 
+  /// 정산 완료(`POST /complete`, 약속장만·확정된 약속만). 응답의 상태(COMPLETED)를 반영한다.
+  /// 지각 수는 서버에 없는 값이라 앱에만 남긴다.
+  @override
+  Future<void> complete(String appointmentId, {required int lateCount}) async {
+    if (!isServerAppointment(appointmentId)) return super.complete(appointmentId, lateCount: lateCount);
+    final server = _fromJson(await client.post('/api/v1/appointments/$appointmentId/complete') as Map<String, dynamic>);
+    updateFromServer(appointmentId, (a) => a.copyWith(status: server.status, lateCount: lateCount));
+  }
+
+  /// 장소·주소 검색(`GET /places/search`). 약속과 상관없는 API라 늘 서버에 묻는다.
+  @override
+  Future<({List<Place> places, String? attribution})> searchPlaces(String query, {GeoPoint? near}) async {
+    final params = {
+      'query': query,
+      if (near != null) 'latitude': '${near.latitude}',
+      if (near != null) 'longitude': '${near.longitude}',
+    };
+    final data = await client.get('/api/v1/places/search?${Uri(queryParameters: params).query}') as Map<String, dynamic>;
+    return (
+      places: [for (final item in (data['items'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>()) _place(item)],
+      attribution: data['attribution'] as String?,
+    );
+  }
+
   @override
   Future<({double temperature, int code})?> weatherOf(String appointmentId) async {
     if (!isServerAppointment(appointmentId)) return super.weatherOf(appointmentId);
@@ -414,6 +438,8 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
       ],
       confirmedTime: json['confirmedTime'] == null ? null : DateTime.parse(json['confirmedTime'] as String).toLocal(),
       confirmedPlace: json['confirmedPlace'] == null ? null : _place(json['confirmedPlace'] as Map<String, dynamic>),
+      sharingMinutesBefore: (json['locationSharing'] as Map<String, dynamic>?)?['startMinutesBefore'] as int? ?? 30,
+      sharingMinutesAfter: (json['locationSharing'] as Map<String, dynamic>?)?['maxMinutesAfter'] as int? ?? 30,
     );
   }
 
