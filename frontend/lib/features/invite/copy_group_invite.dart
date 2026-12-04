@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/utils/copy_now.dart';
 import '../../data/repositories/appointment_repository.dart';
 
 /// 그룹 초대 링크를 복사한다. 약속 화면의 공유도 그 약속이 든 그룹으로 초대한다(팀 정책: 그룹 초대만).
@@ -17,7 +18,8 @@ Future<void> copyGroupInvite(BuildContext context, String? groupId) async {
     return;
   }
   try {
-    await Clipboard.setData(ClipboardData(text: link));
+    // 웹은 먼저 바로 복사를 시도한다(링크를 받는 사이 누른 순간이 지나면 실패할 수 있다).
+    if (!copyTextNow(link)) await Clipboard.setData(ClipboardData(text: link));
     messenger.showSnackBar(const SnackBar(content: Text('그룹 초대 링크를 복사했어요')));
   } catch (_) {
     // 웹에서 https가 아닌 주소(개발용 IP 등)는 클립보드가 막혀 있고, 링크를 받아 오느라 누른 순간이 지나
@@ -37,6 +39,12 @@ Future<void> _showLink(BuildContext context, String link) => showDialog<void>(
             onPressed: () async {
               final messenger = ScaffoldMessenger.of(context);
               final navigator = Navigator.of(dialog);
+              // 누른 순간 바로 복사해야 http 주소·iOS Safari에서도 된다. await보다 먼저 부른다.
+              if (copyTextNow(link)) {
+                messenger.showSnackBar(const SnackBar(content: Text('그룹 초대 링크를 복사했어요')));
+                navigator.pop();
+                return;
+              }
               try {
                 await Clipboard.setData(ClipboardData(text: link));
                 messenger.showSnackBar(const SnackBar(content: Text('그룹 초대 링크를 복사했어요')));
