@@ -54,7 +54,8 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final repo = context.watch<AppointmentRepository>();
     final now = DateTime.now();
-    final next = _nextAppointment(repo.myAppointments, now);
+    // 카운트다운은 내가 참여한 약속만 센다. 방 멤버라 볼 수만 있는 약속은 빼는다.
+    final next = _nextAppointment(repo.myAppointments.where((a) => a.hasMember(repo.me.id)).toList(), now);
     final offset = _scroll.hasClients ? _scroll.offset : 0.0;
     final fade = (1 - offset / 220).clamp(0.0, 1.0);
 

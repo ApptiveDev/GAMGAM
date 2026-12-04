@@ -336,6 +336,27 @@ class MockAppointmentRepository extends AppointmentRepository {
   Future<void> refresh() async {}
 
   @override
+  Future<void> refreshAppointment(String appointmentId) async {}
+
+  @override
+  Future<void> setRegardless(String appointmentId, bool selected) async {
+    _update(appointmentId, (a) {
+      final regardless = [...a.regardlessIds.where((id) => id != me.id), if (selected) me.id];
+      final voted = a.timeOptions.any((o) => o.votedBy(me.id)) || a.placeOptions.any((o) => o.votedBy(me.id));
+      final joined = selected || voted || a.isHost(me.id);
+      return a.copyWith(
+        regardlessIds: regardless,
+        // 서버와 같게: 상관없이 참여는 후보 투표와 함께 고를 수 없다.
+        timeOptions: selected ? [for (final o in a.timeOptions) o.copyWith(voterIds: o.voterIds.where((id) => id != me.id).toList())] : null,
+        placeOptions: selected ? [for (final o in a.placeOptions) o.copyWith(voterIds: o.voterIds.where((id) => id != me.id).toList())] : null,
+        participants: joined
+            ? (a.hasMember(me.id) ? a.participants : [...a.participants, me])
+            : a.participants.where((p) => p.id != me.id).toList(),
+      );
+    });
+  }
+
+  @override
   Future<List<Place>> recommendPlaces({String? appointmentId, required String category}) async => [
         for (final (place, tags) in MockData.nearbyPlaces)
           if (tags.contains(category)) place,

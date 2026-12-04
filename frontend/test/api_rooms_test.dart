@@ -98,6 +98,49 @@ void main() {
     expect(repo.isServerAppointment('a1'), isFalse);
   });
 
+  test('방 멤버는 참여 전 약속도 보고, 투표·상관없이 참여하면 참여자가 된다', () async {
+    final notJoined = {
+      ...appointment(),
+      'hostId': 'u-2',
+      'members': [
+        {'userId': 'u-2', 'name': '도윤'},
+      ],
+    };
+    final (repo, calls) = await load({
+      'GET /api/v1/rooms': [room],
+      'GET /api/v1/appointments': [notJoined],
+      'PUT /api/v1/appointments/a1/votes/regardless': {
+        'status': 'COORDINATING',
+        'participating': true,
+        'participatingRegardless': true,
+        'regardlessParticipantIds': ['u-me'],
+        'timeOptions': [],
+        'placeOptions': [],
+      },
+    });
+    final before = repo.findById('a1')!;
+    expect(repo.myAppointments.map((a) => a.id), ['a1'], reason: '참여 전이어도 내 방 약속은 보인다');
+    expect(before.hasMember(repo.me.id), isFalse);
+    expect(before.participants.map((p) => p.name), ['도윤']);
+
+    await repo.setRegardless('a1', true);
+    expect(calls, ['PUT /api/v1/appointments/a1/votes/regardless {"selected":true}']);
+    final after = repo.findById('a1')!;
+    expect(after.hasMember(repo.me.id), isTrue);
+    expect(after.regardlessIds, [repo.me.id]);
+  });
+
+  test('주소로 바로 들어온 약속은 GET /appointments/{id}로 받는다', () async {
+    final (repo, calls) = await load({
+      'GET /api/v1/appointments/a9': {...appointment(name: '번개'), 'id': 'a9'},
+    });
+    expect(repo.findById('a9'), isNull);
+    await repo.refreshAppointment('a9');
+    expect(calls, ['GET /api/v1/appointments/a9']);
+    expect(repo.findById('a9')!.name, '번개');
+    expect(repo.isServerAppointment('a9'), isTrue);
+  });
+
   test('그룹 멤버는 방 멤버 API로 읽어 인원에 반영한다', () async {
     final (repo, _) = await load({
       'GET /api/v1/rooms': [room],

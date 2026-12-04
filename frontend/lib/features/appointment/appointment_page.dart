@@ -30,6 +30,7 @@ import 'widgets/arrival_row.dart';
 import 'widgets/place_sheet.dart';
 import 'widgets/vote_card.dart';
 import 'widgets/time_sheet.dart';
+import 'widgets/time_pick_parts.dart';
 
 /// 약속 상세. 상태에 따라 네 가지로 보인다.
 /// - 약속 생성 초기화면: 시간·장소 후보가 없다.
@@ -56,10 +57,25 @@ class _AppointmentPageState extends State<AppointmentPage> {
   /// 배경 하늘색이 내용과 함께 위로 올라가도록 [PinkFrame]에 넘긴다.
   final _scroll = ScrollController();
 
+  /// 주소로 바로 들어와 목록에 없던 약속을 서버에서 받는 중.
+  var _fetching = false;
+
   @override
   void initState() {
     super.initState();
-    context.read<AppointmentRepository>().refreshVotes(widget.appointmentId);
+    _open();
+  }
+
+  /// 약속을 서버에서 다시 읽고(`GET /appointments/{id}`) 투표 현황을 받는다.
+  /// 목록에 없으면(링크로 바로 들어옴) 받는 동안 "찾을 수 없어요" 대신 로딩을 보여준다.
+  Future<void> _open() async {
+    final repo = context.read<AppointmentRepository>();
+    final missing = repo.findById(widget.appointmentId) == null;
+    if (missing) setState(() => _fetching = true);
+    await repo.refreshAppointment(widget.appointmentId);
+    if (!mounted) return;
+    if (missing) setState(() => _fetching = false);
+    await repo.refreshVotes(widget.appointmentId);
   }
 
   @override
@@ -72,7 +88,9 @@ class _AppointmentPageState extends State<AppointmentPage> {
   Widget build(BuildContext context) {
     final repo = context.watch<AppointmentRepository>();
     final a = repo.findById(widget.appointmentId);
-    if (a == null) return const _MissingAppointment();
+    if (a == null) {
+      return _fetching ? const PinkFrame(child: Center(child: CircularProgressIndicator(color: Colors.white))) : const _MissingAppointment();
+    }
     final now = DateTime.now();
     final live = a.isConfirmed && a.confirmedTime != null && now.isAfter(a.confirmedTime!.subtract(const Duration(hours: 2)));
 
@@ -118,6 +136,10 @@ class _AppointmentPageState extends State<AppointmentPage> {
         trailing: editPlace ? _VoteMenu(onShare: () => _Header._copyInvite(context, a), onEdit: () => _editPlace(a)) : null,
         child: a.isVotingPlace ? _placeVote(a) : _PlaceCard(appointmentId: a.id, place: a.place),
       ),
+      if (a.isCoordinating && (a.isVotingTime || a.isVotingPlace) && !a.isHost(context.read<AppointmentRepository>().me.id)) ...[
+        const SizedBox(height: 20),
+        _RegardlessButton(appointment: a, onTap: (selected) => _send(() => context.read<AppointmentRepository>().setRegardless(a.id, selected))),
+      ],
       if (a.isVotingPlace) ...[
         const SizedBox(height: 36),
         _recommendations(a),
@@ -444,7 +466,8 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = appointment;
-    final host = a.isHost(context.read<AppointmentRepository>().me.id);
+    final me = context.read<AppointmentRepository>().me.id;
+    final host = a.isHost(me);
     final status = switch (a.status) {
       AppointmentStatus.coordinating => '조율중',
       AppointmentStatus.confirmed => '확정',
@@ -484,7 +507,11 @@ class _Header extends StatelessWidget {
         ),
       ]),
       const SizedBox(height: 10),
-      MetaLine(leading: const GamIcon('ic_calendar_clock', size: 16), parts: [status, '${a.participants.length}명 참여']),
+      MetaLine(
+        leading: const GamIcon('ic_calendar_clock', size: 16),
+        // 방 멤버는 참여 전에도 약속을 본다. 투표하거나 상관없이 참여하면 참여자가 된다.
+        parts: [status, '${a.participants.length}명 참여', if (!a.hasMember(me)) '나는 참여 전'],
+      ),
       const SizedBox(height: 16),
       SizedBox(
         height: 52,
@@ -810,6 +837,33 @@ class PlaceListRow extends StatelessWidget {
           ),
         ]),
       );
+}
+
+/// 시간·장소 상관없이 참여하기. 디자인 없음: 투표 대신 "언제 어디든 좋아요"로 참여한다.
+/// 서버에서 후보 투표와 함께 고를 수 없어 고르면 내 투표가 지워진다.
+class _RegardlessButton extends StatelessWidget {
+  const _RegardlessButton({required this.appointment, required this.onTap});
+
+  final Appointment appointment;
+  final ValueChanged<bool> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final me = context.read<AppointmentRepository>().me.id;
+    final selected = appointment.regardlessIds.contains(me);
+    return GestureDetector(
+      onTap: () => onTap(!selected),
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(children: [
+          PickCheck(on: selected),
+          const SizedBox(width: 8),
+          Expanded(child: Text('시간·장소 상관없이 참여할게요', style: GamText.body14)),
+        ]),
+      ),
+    );
+  }
 }
 
 class _MissingAppointment extends StatelessWidget {

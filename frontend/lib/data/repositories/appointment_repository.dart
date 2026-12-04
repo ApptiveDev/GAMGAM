@@ -38,6 +38,12 @@ abstract class AppointmentRepository extends ChangeNotifier {
   /// 내 그룹·약속 목록을 다시 받아온다. 다른 사람이 만든 약속이나 새 참여자를 앱 재시작 없이 보여준다.
   Future<void> refresh();
 
+  /// 약속 하나를 서버에서 다시 읽는다(`GET /appointments/{id}`). 주소로 바로 들어와 목록에 없을 때도 쓴다.
+  Future<void> refreshAppointment(String appointmentId);
+
+  /// 시간·장소 상관없이 참여하기. 고르면 내 후보 투표는 지워지고 참여자가 된다.
+  Future<void> setRegardless(String appointmentId, bool selected);
+
   /// 약속 상세를 열 때 투표 현황(후보·득표·투표 설정·마감 상태)을 다시 받아온다.
   Future<void> refreshVotes(String appointmentId);
 

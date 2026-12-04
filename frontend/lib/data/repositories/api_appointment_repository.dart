@@ -90,6 +90,32 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
   @override
   Future<void> refresh() => load();
 
+  /// 방 안의 약속은 참여 전이어도 볼 수 있다(서버 `GET /appointments`가 내 방들의 약속을 준다).
+  /// 참여했는지는 [Appointment.hasMember]로 화면에서 구분한다.
+  @override
+  List<Appointment> get myAppointments => [for (final id in _serverIds) if (findById(id) case final a?) a];
+
+  /// 약속 하나 다시 읽기(`GET /appointments/{id}`). 주소로 바로 들어와 아직 목록에 없으면 이걸로 받는다.
+  @override
+  Future<void> refreshAppointment(String appointmentId) async {
+    try {
+      final json = await client.get('/api/v1/appointments/$appointmentId') as Map<String, dynamic>;
+      _merge([_fromJson(json)]);
+    } catch (_) {
+      // 없는 약속이거나 내 방이 아니면 화면이 "찾을 수 없어요"를 보여준다.
+    }
+  }
+
+  /// 상관없이 참여하기(`PUT …/votes/regardless`). 응답이 투표 현황 전체라 그대로 반영한다.
+  @override
+  Future<void> setRegardless(String appointmentId, bool selected) async {
+    if (!isServerAppointment(appointmentId)) return super.setRegardless(appointmentId, selected);
+    _applyVotes(
+      appointmentId,
+      await client.put('/api/v1/appointments/$appointmentId/votes/regardless', {'selected': selected}) as Map<String, dynamic>,
+    );
+  }
+
   /// 방을 그룹으로 넣고 그 id들을 돌려준다. 이미 멤버를 받아 둔 그룹은 멤버를 그대로 둔다.
   List<String> _mergeRooms(Iterable<Map<String, dynamic>> rooms) {
     final groups = rooms.map(_group).toList();
@@ -441,10 +467,18 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
     final placePoll = json['placePoll'] as Map<String, dynamic>?;
     final timeOptions = (json['timeOptions'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
     final placeOptions = (json['placeOptions'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+    final participating = json['participating'] as bool?;
     updateFromServer(
       appointmentId,
       (a) => a.copyWith(
         status: _status(json['status'] as String),
+        // 투표하거나 상관없이 참여하면 서버가 참여자로 넣고, 표를 모두 지우면 뺀다(약속장은 그대로).
+        participants: participating == null || participating == a.hasMember(me.id) || (!participating && a.isHost(me.id))
+            ? null
+            : participating
+                ? [...a.participants, me]
+                : a.participants.where((p) => p.id != me.id).toList(),
+        regardlessIds: json.containsKey('regardlessParticipantIds') ? _userIds(json['regardlessParticipantIds']) : null,
         timeOptions: _keepOrder(a.timeOptions, [
           for (final o in timeOptions)
             TimeOption(
@@ -569,6 +603,9 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
       for (final m in members)
         if (_localId(m['userId'] as String) != me.id) Participant(id: m['userId'] as String, name: m['name'] as String),
     ];
+    // 참여자는 서버 members(약속장·투표한 사람·상관없이 참여한 사람)뿐이다. 방 멤버라도 참여 전이면 나를 넣지 않는다.
+    // members가 아예 없는 예전 응답만 나를 참여자로 본다.
+    final joined = !json.containsKey('members') || members.any((m) => _localId(m['userId'] as String) == me.id);
     final hostId = json['hostId'] as String?;
     final penalty = json['penalty'] as Map<String, dynamic>?;
     return Appointment(
@@ -577,7 +614,7 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
       template: _template(json['template'] as String),
       hostId: hostId == null ? me.id : _localId(hostId),
       inviteCode: json['inviteCode'] as String? ?? json['id'] as String,
-      participants: [me, ...others],
+      participants: [if (joined) me, ...others],
       status: _status(json['status'] as String),
       // 후보 id는 서버가 준 candidateId를 그대로 쓴다. 수정·삭제·확정 API가 이 id를 받는다.
       timeOptions: [
