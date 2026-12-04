@@ -140,6 +140,19 @@ class _HomePageState extends State<HomePage> {
               ]),
             ),
           ),
+          // 카드 판 스크롤 영역이 카운트다운을 덮고 있어 "더보기 >"가 눌리지 않았다.
+          // 카운트다운이 보일 때만 그 자리에 누르는 층을 올린다(스크롤해서 흐려지면 치운다).
+          if (next != null && fade > 0.5)
+            Positioned(
+              top: dy + 385,
+              right: 14,
+              width: 200,
+              height: 100,
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: () => context.push(AppRoutes.room(next.id)),
+              ),
+            ),
         ]);
       }),
     );

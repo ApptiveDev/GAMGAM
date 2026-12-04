@@ -61,6 +61,14 @@ void main() {
     expect(find.text('금요일 보드게임'), findsNothing);
   });
 
+  testWidgets('홈 카운트다운의 "더보기 >"를 누르면 그 약속 상세로 간다', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('더보기 >'));
+    await tester.pumpAndSettle();
+    expect(find.text('홍대 저녁 모임'), findsWidgets);
+    expect(find.text('지도에서 보기'), findsOneWidget, reason: '곧 시작하는 약속의 상세');
+  });
+
   testWidgets('그룹 탭 → 앱티브 → 필터와 검색', (tester) async {
     await open(tester);
 
