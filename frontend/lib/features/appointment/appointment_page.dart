@@ -229,9 +229,9 @@ class _AppointmentPageState extends State<AppointmentPage> {
         if (!a.timeVoteSettings.multiple) _pickedTimes.clear();
         _pickedTimes.add(id);
       }),
-      onVote: () {
-        _send(() => repo.voteTimes(a.id, {..._pickedTimes}));
-        setState(_pickedTimes.clear);
+      // 실패하면 고른 후보를 그대로 둬서 다시 누를 수 있게 한다.
+      onVote: () async {
+        if (await _send(() => repo.voteTimes(a.id, {..._pickedTimes})) && mounted) setState(_pickedTimes.clear);
       },
       onAdd: a.canAddTimeOption(me) ? () => _addTimeOption(a) : null,
       onClose: host ? () => _close(a, time: true) : null,
@@ -267,9 +267,8 @@ class _AppointmentPageState extends State<AppointmentPage> {
       hasVoted: a.placeOptions.any((o) => o.votedBy(me)),
       selected: {if (_pickedPlace != null) _pickedPlace!},
       onSelect: (id) => setState(() => _pickedPlace = id),
-      onVote: () {
-        _send(() => repo.votePlace(a.id, _pickedPlace!));
-        setState(() => _pickedPlace = null);
+      onVote: () async {
+        if (await _send(() => repo.votePlace(a.id, _pickedPlace!)) && mounted) setState(() => _pickedPlace = null);
       },
       onAdd: a.canAddPlaceOption(me) ? () => _addPlaceOption(a) : null,
       onClose: host ? () => _close(a, time: false) : null,
