@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../core/router/app_routes.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/avatar.dart';
+import '../../data/api/auth_controller.dart';
 import '../../data/repositories/appointment_repository.dart';
 import '../../data/repositories/live_location_repository.dart';
 
@@ -31,7 +32,13 @@ class ProfilePage extends StatelessWidget {
               const SizedBox(width: 14),
               Text(me.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
             ]),
-            const SizedBox(height: 32),
+            const SizedBox(height: 12),
+            // 디자인 없음: 로그아웃하면 앞 계정의 약속·지도 데이터를 지우고 로그인 화면으로 간다.
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton(onPressed: () => context.read<AuthController>().logout(), child: const Text('로그아웃')),
+            ),
+            const SizedBox(height: 20),
             const Text('방별 위치 공유', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textSub)),
             const SizedBox(height: 4),
             const Text('약속 2시간 전부터 도착할 때까지만 켜져요.', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),

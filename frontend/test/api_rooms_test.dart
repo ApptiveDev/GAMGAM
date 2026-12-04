@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gamgam/data/api/api_client.dart';
 import 'package:gamgam/data/repositories/api_appointment_repository.dart';
+import 'package:gamgam/data/repositories/appointment_repository.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -61,6 +62,40 @@ void main() {
     expect(repo.myGroups.map((g) => g.name), contains('앱티브'));
     expect(repo.appointmentsIn('r1').map((a) => a.id), ['a1']);
     expect(repo.findById('a1')!.participants.map((p) => p.name), containsAll(['도윤']));
+  });
+
+  test('서버 저장소는 목업 없이 비어서 시작하고, 내 이름은 로그인한 계정 이름이다', () async {
+    final (repo, _) = await load({});
+    expect(repo.myGroups, isEmpty);
+    expect(repo.myAppointments, isEmpty);
+    expect(repo.me.name, '예은');
+    expect(repo.loadStatus, LoadStatus.ready, reason: '빈 목록도 정상');
+  });
+
+  test('서버에 닿지 못하면 실패 상태가 되고 다시 읽으면 돌아온다', () async {
+    final routes = <String, Object?>{'GET /api/v1/rooms': http.Response('', 503)};
+    final (repo, _) = await load(routes);
+    expect(repo.loadStatus, LoadStatus.failed);
+    routes['GET /api/v1/rooms'] = [room];
+    await repo.refresh();
+    expect(repo.loadStatus, LoadStatus.ready);
+    expect(repo.myGroups.map((g) => g.id), ['r1']);
+  });
+
+  test('계정을 바꾸면 앞 계정의 그룹·약속을 지우고, 늦게 온 앞 계정 응답은 버린다', () async {
+    final routes = <String, Object?>{
+      'GET /api/v1/rooms': [room],
+      'GET /api/v1/appointments': [appointment()],
+    };
+    final (repo, _) = await load(routes);
+    expect(repo.myAppointments, hasLength(1));
+
+    final pending = repo.load(); // 앞 계정으로 보낸 요청
+    repo.reset(); // 응답이 오기 전에 계정이 바뀌었다
+    await pending;
+    expect(repo.myGroups, isEmpty);
+    expect(repo.myAppointments, isEmpty);
+    expect(repo.isServerAppointment('a1'), isFalse);
   });
 
   test('그룹 멤버는 방 멤버 API로 읽어 인원에 반영한다', () async {

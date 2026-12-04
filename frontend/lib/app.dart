@@ -54,12 +54,17 @@ class _GamgamAppState extends State<GamgamApp> with WidgetsBindingObserver {
   }
 
   /// 처음 켤 때는 로그인 전이라 서버 약속을 못 읽는다. 로그인한 사용자가 바뀌면 다시 읽는다.
+  /// 로그아웃(토큰 만료 401 포함)이나 다른 계정 로그인이면 앞 계정의 약속·그룹·지도 핀·타이머를 먼저 지운다.
   void _reloadForUser() {
     final repository = _repository;
     final userId = _auth.user?.id;
-    if (userId == null || userId == _loadedUserId || repository is! ApiAppointmentRepository) return;
+    if (userId == _loadedUserId || repository is! ApiAppointmentRepository) return;
+    if (_loadedUserId != null) {
+      repository.reset();
+      _liveRepository.reset();
+    }
     _loadedUserId = userId;
-    repository.load();
+    if (userId != null) repository.load();
   }
 
   /// 약속 저장소와 같은 로그인(토큰)을 쓴다.

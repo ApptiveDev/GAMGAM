@@ -76,6 +76,18 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
   }
 
   @override
+  void reset() {
+    for (final timer in _timers.values) {
+      timer.cancel();
+    }
+    _timers.clear();
+    _origins.clear();
+    _reported.clear();
+    _seenPokes.clear();
+    super.reset();
+  }
+
+  @override
   void dispose() {
     for (final timer in _timers.values) {
       timer.cancel();

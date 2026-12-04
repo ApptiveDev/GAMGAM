@@ -15,9 +15,10 @@ import 'appointment_repository.dart';
 
 /// 메모리에만 저장하는 목업. 앱을 껐다 켜면 초기화된다.
 class MockAppointmentRepository extends AppointmentRepository {
-  MockAppointmentRepository({DateTime? now})
-      : _groups = {for (final g in MockData.groups(now ?? DateTime.now())) g.id: g},
-        _items = {for (final a in MockData.appointments(now ?? DateTime.now())) a.id: a};
+  /// [seed]가 false면 목업 약속·그룹 없이 빈 상태로 시작한다. 서버 저장소([ApiAppointmentRepository])가 쓴다.
+  MockAppointmentRepository({DateTime? now, bool seed = true})
+      : _groups = {if (seed) for (final g in MockData.groups(now ?? DateTime.now())) g.id: g},
+        _items = {if (seed) for (final a in MockData.appointments(now ?? DateTime.now())) a.id: a};
 
   final Map<String, Group> _groups;
   final Map<String, Appointment> _items;
@@ -396,6 +397,14 @@ class MockAppointmentRepository extends AppointmentRepository {
               placeVoteEndsAt: local.placeVoteEndsAt,
             );
     }
+    notifyListeners();
+  }
+
+  /// 로그아웃·계정 변경 때 앞 계정의 약속·그룹을 모두 지운다.
+  @protected
+  void clearAll() {
+    _items.clear();
+    _groups.clear();
     notifyListeners();
   }
 

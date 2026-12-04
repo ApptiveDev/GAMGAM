@@ -11,9 +11,15 @@ import '../models/vote_settings.dart';
 /// 서버에 있는 기능은 [ApiAppointmentRepository]가, 아직 없는 기능은 [MockAppointmentRepository]가 맡는다.
 ///
 /// 읽기는 캐시된 값을 동기로, 쓰기는 서버 호출을 가정해 Future로 둔다.
+/// 목록을 서버에서 읽는 상태. 화면은 불러오는 중·실패(다시 시도)를 정상적인 빈 목록과 구분해 보여준다.
+enum LoadStatus { loading, ready, failed }
+
 abstract class AppointmentRepository extends ChangeNotifier {
   /// 로그인한 사용자.
   Participant get me;
+
+  /// 마지막 목록 읽기 결과. 목업은 늘 [LoadStatus.ready].
+  LoadStatus get loadStatus => LoadStatus.ready;
 
   /// 내가 들어가 있는 그룹(폴더), 만든 순서대로.
   List<Group> get myGroups;

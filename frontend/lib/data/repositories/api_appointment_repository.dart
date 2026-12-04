@@ -7,12 +7,38 @@ import '../models/participant.dart';
 import '../models/place.dart';
 import '../models/vote_option.dart';
 import '../models/vote_settings.dart';
+import '../mock/mock_data.dart';
+import 'appointment_repository.dart';
 import 'mock_appointment_repository.dart';
 
 /// Spring Boot API를 읽는 기본 저장소입니다. 서버가 꺼져 있으면 목업 목록만 보여줍니다.
 class ApiAppointmentRepository extends MockAppointmentRepository {
-  ApiAppointmentRepository({ApiClient? client}) : client = client ?? ApiClient() {
+  ApiAppointmentRepository({ApiClient? client})
+      : client = client ?? ApiClient(),
+        super(seed: false) {
     load();
+  }
+
+  /// 로그인한 계정. 화면은 [me]의 id로 나를 찾으므로 id는 고정하고 이름만 계정 이름을 쓴다.
+  /// 서버 응답의 내 user id는 [_localId]가 이 id로 바꾼다.
+  @override
+  Participant get me => Participant(id: MockData.me.id, name: client.user?.name ?? '나');
+
+  var _loadStatus = LoadStatus.ready;
+
+  @override
+  LoadStatus get loadStatus => _loadStatus;
+
+  /// 로그아웃·계정 변경 때마다 늘린다. 앞 계정으로 보낸 요청이 늦게 끝나면 이 값이 달라 결과를 버린다.
+  var _generation = 0;
+
+  /// 앞 계정의 약속·그룹·서버 id를 모두 지운다. 다음 계정은 빈 상태에서 [load]한다.
+  void reset() {
+    _generation++;
+    _serverIds.clear();
+    _serverRoomIds.clear();
+    _loadStatus = LoadStatus.ready;
+    clearAll();
   }
 
   final ApiClient client;
@@ -32,19 +58,33 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
   /// 내 방과 약속 목록을 서버에서 다시 읽는다. 앱을 켤 때, 앱으로 돌아올 때, 탭을 옮길 때 부른다.
   /// 다른 사람이 만든 약속·새로 들어온 참여자가 앱을 다시 시작하지 않아도 보이게 한다.
   Future<void> load() async {
+    // 로그인 전(앱을 막 켰을 때)에는 부를 수 없다. 로그인하면 앱이 다시 부른다.
+    if (client.user == null && !ApiClient.devAutoLogin) return;
+    final generation = _generation;
+    var failed = false;
+    _setStatus(LoadStatus.loading);
     try {
       final rooms = await client.get('/api/v1/rooms') as List<dynamic>;
+      if (generation != _generation) return;
       final ids = _mergeRooms(rooms.cast<Map<String, dynamic>>());
-      await _loadMembers(ids);
+      await _loadMembers(ids, generation);
     } catch (_) {
-      // 개발 중 서버가 꺼져 있어도 앱 화면은 계속 열리도록 한다.
+      failed = true;
     }
     try {
       final data = await client.get('/api/v1/appointments') as List<dynamic>;
+      if (generation != _generation) return;
       _merge(data.cast<Map<String, dynamic>>().map(_fromJson));
     } catch (_) {
-      // 개발 중 서버가 꺼져 있어도 앱 화면은 계속 열리도록 한다.
+      failed = true;
     }
+    if (generation == _generation) _setStatus(failed ? LoadStatus.failed : LoadStatus.ready);
+  }
+
+  void _setStatus(LoadStatus status) {
+    if (_loadStatus == status) return;
+    _loadStatus = status;
+    notifyListeners();
   }
 
   @override
@@ -70,11 +110,12 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
   }
 
   /// 방마다 멤버(`GET /rooms/{id}/members`)를 받아 그룹 인원·아바타에 쓴다. 하나가 실패해도 나머지는 반영한다.
-  Future<void> _loadMembers(List<String> roomIds) async {
+  Future<void> _loadMembers(List<String> roomIds, [int? generation]) async {
     final results = await Future.wait([
       for (final id in roomIds)
         client.get('/api/v1/rooms/$id/members').then<List<dynamic>?>((data) => data as List<dynamic>, onError: (_) => null),
     ]);
+    if (generation != null && generation != _generation) return;
     final groups = <Group>[];
     for (final (i, data) in results.indexed) {
       final group = findGroup(roomIds[i]);

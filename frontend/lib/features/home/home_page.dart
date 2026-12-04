@@ -7,6 +7,7 @@ import '../../core/theme/gam_colors.dart';
 import '../../core/theme/gam_text.dart';
 import '../../core/widgets/gam/countdown_text.dart';
 import '../../core/widgets/gam/gam_icon.dart';
+import '../../core/widgets/gam/load_status_bar.dart';
 import '../../core/widgets/gam/photo_card.dart';
 import '../../core/widgets/gam/pink_frame.dart';
 import '../../data/models/appointment.dart';
@@ -120,15 +121,18 @@ class _HomePageState extends State<HomePage> {
                   minHeight: box.maxHeight - (gridTop - _panelLead),
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, _panelLead, 20, 150),
-                    child: AppointmentGrid(children: [
-                      for (final a in _sorted(repo.myAppointments))
-                        AppointmentGridItem(
-                          name: a.name,
-                          image: a.imageAsset,
-                          voting: a.isCoordinating,
-                          onTap: () => context.push(AppRoutes.room(a.id)),
-                        ),
-                      AddAppointmentItem(onTap: () => pickGroupThenCreate(context)),
+                    child: Column(children: [
+                      const LoadStatusBar(),
+                      AppointmentGrid(children: [
+                        for (final a in _sorted(repo.myAppointments))
+                          AppointmentGridItem(
+                            name: a.name,
+                            image: a.imageAsset,
+                            voting: a.isCoordinating,
+                            onTap: () => context.push(AppRoutes.room(a.id)),
+                          ),
+                        AddAppointmentItem(onTap: () => pickGroupThenCreate(context)),
+                      ]),
                     ]),
                   ),
                 ),
