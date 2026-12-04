@@ -28,6 +28,9 @@ class _GroupInvitePageState extends State<GroupInvitePage> {
   /// 폐기됐거나 잘못된 코드. 다시 눌러도 소용없으니 버튼 대신 홈으로 가는 길만 둔다.
   var _invalid = false;
 
+  /// 서버 초대 코드는 36자 UUID다. 그보다 짧은 16진수·하이픈이면 복사하다 끝이 잘린 링크로 본다.
+  bool get _truncated => RegExp(r'^[0-9a-fA-F-]{8,35}$').hasMatch(widget.code);
+
   Future<void> _join() async {
     setState(() => _joining = true);
     try {
@@ -58,13 +61,21 @@ class _GroupInvitePageState extends State<GroupInvitePage> {
                 const GamIcon('logo_gamgam', size: 40),
                 const SizedBox(height: 28),
                 Text(
-                  _invalid ? '만료된 초대 링크예요' : '그룹에 초대받았어요',
+                  !_invalid
+                      ? '그룹에 초대받았어요'
+                      : _truncated
+                          ? '링크가 잘렸어요'
+                          : '만료된 초대 링크예요',
                   textAlign: TextAlign.center,
                   style: GamText.title20.copyWith(color: GamColors.onBlueTitle),
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  _invalid ? '초대 링크가 바뀌었거나 잘못됐어요.\n그룹 멤버에게 새 링크를 받아 주세요.' : '참여하면 그룹의 약속을 보고 투표할 수 있어요.',
+                  !_invalid
+                      ? '참여하면 그룹의 약속을 보고 투표할 수 있어요.'
+                      : _truncated
+                          ? '초대 링크의 끝부분이 빠졌어요.\n링크 전체를 다시 복사해서 열어 주세요.'
+                          : '초대 링크가 바뀌었거나 잘못됐어요.\n그룹 멤버에게 새 링크를 받아 주세요.',
                   textAlign: TextAlign.center,
                   style: GamText.body14.copyWith(color: GamColors.onBlueSoft),
                 ),

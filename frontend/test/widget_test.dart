@@ -245,8 +245,23 @@ void main() {
     await tester.tap(find.text('복사'));
     await tester.pumpAndSettle();
     expect(copyCalls, 2);
-    expect(find.text('복사하지 못했어요. 링크를 길게 눌러 직접 복사해 주세요'), findsOneWidget);
+    expect(find.text('복사하지 못했어요. 링크 칸을 길게 눌러 복사해 주세요'), findsOneWidget);
     expect(find.text('그룹 초대 링크'), findsOneWidget);
+  });
+
+  testWidgets('초대 코드 끝이 잘린 링크는 만료가 아니라 잘렸다고 안내한다', (tester) async {
+    await open(tester, at: '/rooms/invite/a98f9679-54e7-4e34-99c3-4cdd');
+    await tester.tap(find.text('참여하기'));
+    await settle(tester);
+    expect(find.text('링크가 잘렸어요'), findsOneWidget);
+    expect(find.text('만료된 초대 링크예요'), findsNothing);
+  });
+
+  testWidgets('완전히 잘못된 초대 코드는 만료로 안내한다', (tester) async {
+    await open(tester, at: '/rooms/invite/abc');
+    await tester.tap(find.text('참여하기'));
+    await settle(tester);
+    expect(find.text('만료된 초대 링크예요'), findsOneWidget);
   });
 
   testWidgets('약속장이 아니면 약속 이름 변경 버튼이 없다', (tester) async {
