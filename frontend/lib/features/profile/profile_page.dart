@@ -67,7 +67,7 @@ class _ProfilePageState extends State<ProfilePage> {
             const SizedBox(height: 20),
             const Text('방별 위치 공유', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textSub)),
             const SizedBox(height: 4),
-            const Text('약속 2시간 전부터 도착할 때까지만 켜져요.', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+            const Text('약속 시간 앞뒤로 정해진 시간(기본 30분 전 ~ 30분 후)에만 켜져요.', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
             const SizedBox(height: 6),
             if (upcoming.isEmpty) const Text('확정된 약속이 없어요.', style: TextStyle(color: AppColors.textMuted)),
             for (final a in upcoming)

@@ -93,6 +93,8 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
     _origins.clear();
     _reported.clear();
     _seenPokes.clear();
+    _uploads.clear();
+    _pinTimes.clear();
     super.reset();
   }
 
@@ -116,7 +118,12 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
       await _uploads[appointmentId]?.then((_) {}, onError: (_) {});
       await _client.delete('/api/v1/appointments/$appointmentId/location');
     } catch (_) {
-      await super.setShareLevel(appointmentId, before ?? ShareLevel.recommended);
+      // 원래 고르지 않았던(나중에 정하기) 사람은 고르지 않은 상태로 되돌려, 다음에 다시 묻게 한다.
+      if (before == null) {
+        forgetShareLevel(appointmentId);
+      } else {
+        await super.setShareLevel(appointmentId, before);
+      }
       rethrow;
     }
   }

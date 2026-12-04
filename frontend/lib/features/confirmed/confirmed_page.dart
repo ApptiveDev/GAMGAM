@@ -36,7 +36,7 @@ class ConfirmedPage extends StatelessWidget {
           const SizedBox(height: 16),
           _ConfirmedCard(appointment: a),
           const SizedBox(height: 16),
-          const _DayOfInfo(),
+          _DayOfInfo(appointment: a),
           if (noApp.isNotEmpty) ...[
             const SizedBox(height: 12),
             _InstallStatus(appointment: a, noAppIds: {for (final p in noApp) p.id}),
@@ -116,9 +116,11 @@ class _ConfirmedCard extends StatelessWidget {
   }
 }
 
-/// 당일에 쓸 수 있는 기능 안내. (위치는 2시간 전부터 도착까지만)
+/// 당일에 쓸 수 있는 기능 안내. (위치는 약속의 공유 시간 안에서만)
 class _DayOfInfo extends StatelessWidget {
-  const _DayOfInfo();
+  const _DayOfInfo({required this.appointment});
+
+  final Appointment appointment;
 
   static const _items = ['친구들이 어디쯤 왔는지 실시간으로 보기', '늦는 친구 콕 찌르기', '집에서 나오면 자동으로 출발 알림'];
 
@@ -141,13 +143,13 @@ class _DayOfInfo extends StatelessWidget {
             ),
           const Divider(),
           const SizedBox(height: 10),
-          const Text.rich(
+          Text.rich(
             TextSpan(children: [
-              TextSpan(text: '위치는 '),
-              TextSpan(text: '약속 2시간 전부터 도착할 때까지만', style: TextStyle(fontWeight: FontWeight.w600, color: AppColors.textBody)),
-              TextSpan(text: ' 공유돼요.'),
+              const TextSpan(text: '위치는 '),
+              TextSpan(text: '${appointment.sharingWindowText}만', style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.textBody)),
+              const TextSpan(text: ' 공유돼요.'),
             ]),
-            style: TextStyle(fontSize: 12, color: AppColors.textSub),
+            style: const TextStyle(fontSize: 12, color: AppColors.textSub),
           ),
         ]),
       );

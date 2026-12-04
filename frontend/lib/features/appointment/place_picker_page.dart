@@ -24,7 +24,7 @@ Future<Place?> openRecommendPlaces(BuildContext context, {Set<String> added = co
 /// 추천 장소. 분류를 고르거나 검색해서 장소를 고른다. (Figma 1720:17168, 검색 1573:22540)
 /// [appointmentId]가 있으면 ⊕로 그 약속의 투표 후보에 바로 올리고(투표 중 "더보기"),
 /// 없으면 하나 골라 돌려준다([openRecommendPlaces]).
-/// 분류는 서버 추천(내가 저장한 장소·같은 방 장소 기록)을 쓴다. 검색은 아직 목업 장소에서 찾는다.
+/// 분류는 서버 추천(내가 저장한 장소·같은 방 장소 기록), 검색은 서버 장소 검색(카카오)을 쓴다.
 /// 서버 추천 맥락이 없는 분류(데이트·카페 등)는 아직 목업 장소다.
 class PlacePickerPage extends StatefulWidget {
   const PlacePickerPage({super.key, this.appointmentId, this.added = const {}});
@@ -66,16 +66,19 @@ class _PlacePickerPageState extends State<PlacePickerPage> {
     super.dispose();
   }
 
+  /// 검색 결과의 데이터 출처(카카오). 결과와 함께 보여줘야 한다. 분류 추천이면 null.
+  String? _attribution;
+
   Future<List<Place>> _load() {
     final repo = context.read<AppointmentRepository>();
     _keyword = _query.text.trim();
-    // 검색칸은 아직 목업 장소에서 찾는다. 서버 장소 검색(`GET /places/search`)은 혜린님 PR #44(장소 정하기 지도)에서 연결한다.
-    return _keyword.isEmpty
-        ? repo.recommendPlaces(appointmentId: widget.appointmentId, category: _category)
-        : Future.value([
-            for (final (place, _) in MockData.nearbyPlaces)
-              if (place.name.contains(_keyword) || place.category.contains(_keyword)) place,
-          ]);
+    _attribution = null;
+    if (_keyword.isEmpty) return repo.recommendPlaces(appointmentId: widget.appointmentId, category: _category);
+    // 장소 검색(`GET /places/search`). 서버에 검색 키가 없으면 503으로 "불러오지 못했어요"가 뜬다.
+    return repo.searchPlaces(_keyword).then((result) {
+      _attribution = result.attribution;
+      return result.places;
+    });
   }
 
   @override
@@ -160,6 +163,11 @@ class _PlacePickerPageState extends State<PlacePickerPage> {
                         last: i == places.length - 1,
                         added: added.contains(place.name),
                         onAdd: () => _add(place),
+                      ),
+                    if (_attribution != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Text('장소 정보 제공: $_attribution', textAlign: TextAlign.center, style: GamText.body13.copyWith(color: GamColors.text500)),
                       ),
                   ],
                 );

@@ -49,6 +49,15 @@ class MockLiveLocationRepository extends LiveLocationRepository {
     notifyListeners();
   }
 
+  /// 고른 공유 범위를 지워 "아직 안 정함"으로 되돌린다. 공유 끄기가 실패했을 때 쓴다.
+  @protected
+  void forgetShareLevel(String appointmentId) {
+    _levels.remove(appointmentId);
+    final sim = _sims[appointmentId];
+    if (sim != null) sim.session = _replace(sim.session, _meId, (p) => p.copyWith(shareLevel: ShareLevel.recommended));
+    notifyListeners();
+  }
+
   @override
   LiveSession? session(String appointmentId) => _sims[appointmentId]?.session;
 
