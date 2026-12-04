@@ -359,7 +359,7 @@ class MockAppointmentRepository extends AppointmentRepository {
   @override
   Future<List<Place>> recommendPlaces({String? appointmentId, required String category}) async => [
         for (final (place, tags) in MockData.nearbyPlaces)
-          if (tags.contains(category)) place,
+          if (category == '전체' || tags.contains(category)) place,
       ];
 
   /// 목업은 디자인 시안과 같은 흐림 28°C.

@@ -219,7 +219,7 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
   static const _thresholds = {5: 'FIVE', 10: 'TEN', 15: 'FIFTEEN'};
 
   /// 추천 장소 분류 칩 → 서버 추천 맥락. 서버에 없는 분류(데이트·카페 등)는 아직 목업 장소를 보여준다.
-  static const _placeContexts = {'선배와 식사': 'SENIOR', '동료': 'COLLEAGUES', '친구와 식사': 'FRIENDS', '최근 추가한 장소': 'RECENT'};
+  static const _placeContexts = {'전체': 'ALL', '선배와 식사': 'SENIOR', '동료': 'COLLEAGUES', '친구와 식사': 'FRIENDS', '최근 추가한 장소': 'RECENT'};
 
   /// 추천 장소(`GET …/recommendations`). 내가 저장한 장소와 같은 방의 장소 기록에서 고른다.
   /// 도보 시간은 서버가 직선거리로 계산한 참고값이다.

@@ -272,6 +272,10 @@ void main() {
     expect((recommended.name, recommended.category, recommended.walkMinutes, recommended.imageUrl), ('성수다락', '양식', 8, 'https://img/1.jpg'));
 
     calls.clear();
+    await repo.recommendPlaces(appointmentId: 'a1', category: '전체');
+    expect(calls.single, 'GET /api/v1/appointments/a1/recommendations?context=ALL', reason: '약속 상세의 추천 목록');
+
+    calls.clear();
     await repo.recommendPlaces(category: '카페');
     expect(calls, isEmpty, reason: '서버에 없는 분류는 아직 목업 장소를 쓴다');
   });

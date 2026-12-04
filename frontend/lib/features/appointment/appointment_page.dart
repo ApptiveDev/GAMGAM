@@ -299,11 +299,24 @@ class _AppointmentPageState extends State<AppointmentPage> {
     );
   }
 
+  /// 약속 상세의 추천 장소: 서버 추천 "전체"(내 저장 장소 + 같은 방에서 갔던 장소). 한 번 받아 두고 새로고침으로 4개씩 넘긴다.
+  Future<List<Place>>? _recommended;
+
   Widget _recommendations(Appointment a) {
     const perPage = 4;
-    final all = MockData.nearbyPlaces.map((e) => e.$1).toList();
-    final start = (_recommendPage * perPage) % all.length;
-    final shown = [for (var i = 0; i < perPage; i++) all[(start + i) % all.length]];
+    _recommended ??= context.read<AppointmentRepository>().recommendPlaces(appointmentId: a.id, category: '전체');
+    return FutureBuilder<List<Place>>(
+      future: _recommended,
+      builder: (context, snapshot) {
+        final all = snapshot.data ?? const <Place>[];
+        final start = all.isEmpty ? 0 : (_recommendPage * perPage) % all.length;
+        final shown = [for (var i = 0; i < perPage && i < all.length; i++) all[(start + i) % all.length]];
+        return _recommendationList(a, shown, loading: snapshot.connectionState != ConnectionState.done, more: all.length > perPage);
+      },
+    );
+  }
+
+  Widget _recommendationList(Appointment a, List<Place> shown, {required bool loading, required bool more}) {
     return Column(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(10, 10, 7, 10),
@@ -322,6 +335,12 @@ class _AppointmentPageState extends State<AppointmentPage> {
         ]),
       ),
       const SizedBox(height: 20),
+      // 서버 추천이 없거나(새 방) 불러오지 못하면 안내만 둔다. 더보기에서 분류·검색으로 찾을 수 있다.
+      if (!loading && shown.isEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Text('아직 추천할 장소가 없어요. 더보기에서 검색해 보세요', style: GamText.body13.copyWith(color: GamColors.text500)),
+        ),
       for (final (i, place) in shown.indexed)
         PlaceListRow(
           place: place,
@@ -329,14 +348,16 @@ class _AppointmentPageState extends State<AppointmentPage> {
           divider: GamColors.cardBorder,
           onAdd: () => _addPlace(a, place),
         ),
-      const SizedBox(height: 10),
-      PillButton(
-        '새로고침',
-        style: PillStyle.light,
-        textStyle: GamText.button12,
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
-        onTap: () => setState(() => _recommendPage++),
-      ),
+      if (more) ...[
+        const SizedBox(height: 10),
+        PillButton(
+          '새로고침',
+          style: PillStyle.light,
+          textStyle: GamText.button12,
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
+          onTap: () => setState(() => _recommendPage++),
+        ),
+      ],
     ]);
   }
 
