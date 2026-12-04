@@ -84,6 +84,15 @@ class ApiClient {
 
   Future<ApiUser> me() async => _userFrom(await _send('GET', '/api/v1/auth/me') as Map<String, dynamic>);
 
+  /// 내 이름 바꾸기(`PATCH /auth/me`, 2~30자). 바뀐 이름을 지금 세션에 반영해 화면이 다시 그린다.
+  Future<void> rename(String name) async {
+    final user = _userFrom(await _send('PATCH', '/api/v1/auth/me', {'name': name}) as Map<String, dynamic>);
+    _setSession(_token, user);
+  }
+
+  /// 서버의 내 정보(`GET /auth/me`)로 이름을 새로 읽는다. 다른 기기에서 바꾼 이름도 반영된다.
+  Future<void> refreshMe() async => _setSession(_token, await me());
+
   /// 서버 토큰은 상태가 없어서 서버 응답과 상관없이 내 쪽 토큰을 버린다.
   Future<void> logout() async {
     try {

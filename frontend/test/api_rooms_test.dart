@@ -141,6 +141,15 @@ void main() {
     expect(repo.isServerAppointment('a9'), isTrue);
   });
 
+  test('내 이름 바꾸기는 PATCH /auth/me로 저장하고 앱의 내 이름도 바뀐다', () async {
+    final (repo, calls) = await load({
+      'PATCH /api/v1/auth/me': {'id': 'u-me', 'name': '예은2'},
+    });
+    await repo.client.rename('예은2');
+    expect(calls, ['PATCH /api/v1/auth/me {"name":"예은2"}']);
+    expect(repo.me.name, '예은2');
+  });
+
   test('그룹 멤버는 방 멤버 API로 읽어 인원에 반영한다', () async {
     final (repo, _) = await load({
       'GET /api/v1/rooms': [room],
