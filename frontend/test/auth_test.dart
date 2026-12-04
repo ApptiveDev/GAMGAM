@@ -84,8 +84,9 @@ void main() {
     await type(tester, field('비밀번호'), 'password1');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
-    expect(find.text('Hello,\nthere.'), findsNothing);
-    expect(find.text('Hello,\n예은.'), findsOneWidget);
+    // 홈 인사도 로그인 제목과 같은 "Hello, there."라서 비밀번호 칸이 사라졌는지로 홈에 왔는지 본다.
+    expect(find.text('비밀번호'), findsNothing);
+    expect(find.text('Hello,\nthere.'), findsOneWidget, reason: '홈 인사는 이름 대신 고정 문구다');
     expect(calls.where((c) => c == 'GET /api/v1/appointments'), isNotEmpty, reason: '로그인하면 약속을 다시 읽는다');
   });
 

@@ -36,6 +36,14 @@ class AuthController extends ChangeNotifier {
 
   Future<void> logout() async => client?.logout();
 
+  /// 내 이름 바꾸기. 목업(서버 없음)에서는 하지 않는다.
+  Future<void> rename(String name) async => client?.rename(name);
+
+  /// 내정보를 열 때 서버 이름을 다시 읽는다.
+  Future<void> refreshMe() async {
+    if (client?.user != null) await client!.refreshMe();
+  }
+
   @override
   void dispose() {
     if (client?.onSessionChanged == notifyListeners) client!.onSessionChanged = null;

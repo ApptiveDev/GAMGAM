@@ -38,6 +38,7 @@ class Appointment {
     this.timeVoteEndsAt,
     this.placeVoteStartedAt,
     this.placeVoteEndsAt,
+    this.regardlessIds = const [],
     this.sharingMinutesBefore = 30,
     this.sharingMinutesAfter = 30,
   });
@@ -94,6 +95,9 @@ class Appointment {
   final DateTime? placeVoteStartedAt;
   final DateTime? placeVoteEndsAt;
 
+  /// 시간·장소 상관없이 참여한 사람. 투표하지 않아도 참여자다(서버에서는 후보 투표와 함께 고를 수 없다).
+  final List<String> regardlessIds;
+
   /// 위치 공유 창: 약속 [sharingMinutesBefore]분 전부터 [sharingMinutesAfter]분 후까지.
   /// 서버 `locationSharing`(startMinutesBefore·maxMinutesAfter)을 따르고, 기본은 서버와 같은 전후 30분이다.
   /// 창 밖에서는 서버가 위치·지도·도착 요청을 거절한다.
@@ -111,6 +115,7 @@ class Appointment {
   bool get isCompleted => status == AppointmentStatus.completed;
 
   bool isHost(String userId) => hostId == userId;
+  /// 실제로 참여한 사람인지. 방 멤버는 참여 전에도 약속을 볼 수 있고, 투표하거나 상관없이 참여하면 참여자가 된다.
   bool hasMember(String userId) => participants.any((p) => p.id == userId);
 
   /// 시간·장소를 투표로 정하는 중인지. 둘 중 하나라도 아직 안 정해졌으면 true.
@@ -183,6 +188,7 @@ class Appointment {
     DateTime? timeVoteEndsAt,
     DateTime? placeVoteStartedAt,
     DateTime? placeVoteEndsAt,
+    List<String>? regardlessIds,
   }) =>
       Appointment(
         id: id,
@@ -213,6 +219,7 @@ class Appointment {
         timeVoteEndsAt: timeVoteEndsAt ?? this.timeVoteEndsAt,
         placeVoteStartedAt: placeVoteStartedAt ?? this.placeVoteStartedAt,
         placeVoteEndsAt: placeVoteEndsAt ?? this.placeVoteEndsAt,
+        regardlessIds: regardlessIds ?? this.regardlessIds,
         sharingMinutesBefore: sharingMinutesBefore,
         sharingMinutesAfter: sharingMinutesAfter,
       );

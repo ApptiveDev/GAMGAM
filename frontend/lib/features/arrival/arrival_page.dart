@@ -66,7 +66,8 @@ class _ArrivalPageState extends State<ArrivalPage> {
         ),
       ]),
       bottomNavigationBar: BottomCta(children: [
-        if (host)
+        // 이미 완료된 약속(전원 도착 시 서버 자동 완료 등)은 다시 정산하면 서버가 거절하므로 홈으로만 보낸다.
+        if (host && !a.isCompleted)
           FilledButton(onPressed: _settling ? null : () => _settle(a, late.length), child: const Text('정산 완료'))
         else ...[
           const Padding(

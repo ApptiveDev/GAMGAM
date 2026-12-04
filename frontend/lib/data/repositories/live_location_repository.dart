@@ -19,6 +19,9 @@ abstract class LiveLocationRepository extends ChangeNotifier {
   void start(Appointment appointment);
   void stop(String appointmentId);
 
+  /// 로그아웃·계정 변경 때 앞 계정의 지도·핀·공유 설정·타이머를 모두 지운다.
+  void reset();
+
   Stream<LiveEvent> events(String appointmentId);
 
   /// 이 사람에게 다시 콕 찌를 수 있을 때까지 남은 시간. 지금 가능하면 [Duration.zero].

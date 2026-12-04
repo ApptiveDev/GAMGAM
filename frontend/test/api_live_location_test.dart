@@ -337,7 +337,12 @@ void main() {
   group('위치 공유 끄기 (#43)', () {
     /// 위치 업로드는 [upload]가 끝날 때까지 붙잡아 둔다. [deleteFails]면 해제 요청이 500으로 실패한다.
     /// 위치·도착 현황·지도 요청은 "PUT /location"처럼 경로 끝만 [calls]에 남긴다.
-    Future<ApiLiveLocationRepository> start(List<String> calls, Completer<void> upload, {bool deleteFails = false}) async {
+    Future<ApiLiveLocationRepository> start(
+      List<String> calls,
+      Completer<void> upload, {
+      bool deleteFails = false,
+      ShareLevel? level = ShareLevel.close,
+    }) async {
       http.Response ok(Object? data) =>
           http.Response.bytes(utf8.encode(jsonEncode({'success': true, 'data': data})), 200, headers: {'content-type': 'application/json'});
       final client = ApiClient(
@@ -378,7 +383,7 @@ void main() {
         ),
       );
       addTearDown(live.dispose);
-      await live.setShareLevel('a1', ShareLevel.close);
+      if (level != null) await live.setShareLevel('a1', level);
       live.start(appointment);
       return live;
     }
@@ -412,6 +417,15 @@ void main() {
 
       await expectLater(live.setShareLevel('a1', ShareLevel.off), throwsA(isA<ApiException>()));
       expect(live.shareLevelOf('a1'), ShareLevel.close);
+    });
+
+    test('범위를 고른 적 없이 해제에 실패하면 고르지 않은 상태로 둬서 다음에 다시 묻는다', () async {
+      final upload = Completer<void>()..complete();
+      final live = await start([], upload, deleteFails: true, level: null);
+      await pumpEventQueue();
+
+      await expectLater(live.setShareLevel('a1', ShareLevel.off), throwsA(isA<ApiException>()));
+      expect(live.shareLevelOf('a1'), isNull);
     });
   });
 }

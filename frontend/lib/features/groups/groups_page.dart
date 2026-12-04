@@ -8,6 +8,7 @@ import '../../core/theme/gam_text.dart';
 import '../../core/widgets/gam/folder_thumbnail.dart';
 import '../../core/widgets/gam/gam_icon.dart';
 import '../../core/widgets/gam/pink_frame.dart';
+import '../../core/widgets/gam/load_status_bar.dart';
 import '../../data/models/group.dart';
 import '../../data/repositories/appointment_repository.dart';
 
@@ -78,7 +79,7 @@ class _GroupsPageState extends State<GroupsPage> {
                     ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, _panelLead, 20, 150),
-                      child: _GroupGrid(groups: groups),
+                      child: Column(children: [const LoadStatusBar(), _GroupGrid(groups: groups)]),
                     ),
                   ]),
                 ),

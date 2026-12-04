@@ -2,14 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/router/app_routes.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/widgets/avatar.dart';
 import '../../core/widgets/dashed_border.dart';
 import '../../core/widgets/layout.dart';
 import '../../data/repositories/appointment_repository.dart';
 
-/// 04 · 벌칙 정하기 — 벌칙 + 지각 기준 + 참여자 동의
+/// 04 · 벌칙 정하기 — 벌칙 + 지각 기준. 약속장만, 시간·장소가 둘 다 정해지기 전까지 고친다.
+/// 팀 정책: 동의는 받지 않고(참여자는 알고 참여) 대상은 늦은 사람 전원.
 class PenaltyPage extends StatefulWidget {
   const PenaltyPage({super.key, required this.appointmentId});
 
@@ -46,14 +45,22 @@ class _PenaltyPageState extends State<PenaltyPage> {
     });
   }
 
-  Future<void> _confirm() async {
+  /// 벌칙만 저장하고 약속 상세로 돌아간다. 확정은 약속장이 시간·장소를 각각 정해서 한다.
+  Future<void> _save() async {
     final repo = context.read<AppointmentRepository>();
     setState(() => _saving = true);
-    await repo.setPenalty(widget.appointmentId, penalty: _penalty, lateThresholdMinutes: _threshold);
-    await repo.confirm(widget.appointmentId);
+    try {
+      await repo.setPenalty(widget.appointmentId, penalty: _penalty, lateThresholdMinutes: _threshold);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      // 확정된 약속(서버 400)이거나 서버에 닿지 못했다. 고른 값은 그대로 둔다.
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('벌칙을 저장하지 못했어요. 확정된 약속은 바꿀 수 없어요')));
+      return;
+    }
     if (!mounted) return;
-    // 방 위에 확정 화면을 올린다. 뒤로가면 확정된 방이 보인다.
-    context.go(AppRoutes.confirmed(widget.appointmentId));
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('벌칙을 정했어요')));
+    context.pop();
   }
 
   @override
@@ -62,8 +69,6 @@ class _PenaltyPageState extends State<PenaltyPage> {
     final a = repo.findById(widget.appointmentId);
     if (a == null) return const Scaffold(body: Center(child: Text('약속을 찾을 수 없어요.')));
 
-    // 정하는 사람(나)은 동의한 것으로 본다.
-    final agreed = {...a.penaltyAgreedIds, repo.me.id};
 
     return Scaffold(
       appBar: const BackAppBar(title: '벌칙 정하기'),
@@ -91,40 +96,12 @@ class _PenaltyPageState extends State<PenaltyPage> {
           const Text('약속 시간에서 이만큼 지나면 지각이에요', style: TextStyle(fontSize: 13, color: AppColors.textSub)),
           const SizedBox(height: 14),
           _ThresholdSegment(values: thresholds, selected: _threshold, onChanged: (v) => setState(() => _threshold = v)),
-          const Padding(padding: EdgeInsets.symmetric(vertical: 24), child: Divider()),
-          SectionHeader('참여자 동의', trailing: '${agreed.length} / ${a.participants.length}'),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(3),
-            child: LinearProgressIndicator(
-              value: agreed.length / a.participants.length,
-              minHeight: 5,
-              backgroundColor: AppColors.surfaceStrong,
-              color: AppColors.point,
-            ),
-          ),
-          const SizedBox(height: 12),
-          for (final p in a.participants)
-            Opacity(
-              opacity: agreed.contains(p.id) ? 1 : 0.5,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 7),
-                child: Row(children: [
-                  Avatar(p, size: 30),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(p.name, style: const TextStyle(fontSize: 15))),
-                  Text(
-                    agreed.contains(p.id) ? '좋아요' : '확인 중',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: agreed.contains(p.id) ? AppColors.textBody : AppColors.textMuted),
-                  ),
-                ]),
-              ),
-            ),
-          const SizedBox(height: 8),
-          const Text('벌칙은 모두가 동의하면 적용돼요.', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+          const SizedBox(height: 16),
+          const Text('늦은 사람 모두에게 적용돼요.', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
         ],
       ),
       bottomNavigationBar: BottomCta(children: [
-        FilledButton(onPressed: _saving ? null : _confirm, child: Text(_saving ? '확정하는 중…' : '이대로 확정')),
+        FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? '저장하는 중…' : '저장')),
       ]),
     );
   }
