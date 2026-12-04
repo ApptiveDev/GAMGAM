@@ -264,6 +264,13 @@ void main() {
     expect(find.text('만료된 초대 링크예요'), findsOneWidget);
   });
 
+  testWidgets('벌칙을 정한 약속은 상세에 벌칙과 지각 기준이 보인다', (tester) async {
+    await open(tester, at: '/appointments/a-hongdae');
+    await tester.scrollUntilVisible(find.text('커피 사기'), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('커피 사기'), findsOneWidget);
+    expect(find.text('10분 넘게 늦은 사람 모두'), findsOneWidget);
+  });
+
   testWidgets('약속장이 아니면 약속 이름 변경 버튼이 없다', (tester) async {
     await open(tester, at: '/appointments/a-seongsu');
     expect(find.text('변경'), findsNothing);

@@ -136,6 +136,10 @@ class _AppointmentPageState extends State<AppointmentPage> {
         trailing: editPlace ? _VoteMenu(onShare: () => _Header._copyInvite(context, a), onEdit: () => _editPlace(a)) : null,
         child: a.isVotingPlace ? _placeVote(a) : _PlaceCard(appointmentId: a.id, place: a.place),
       ),
+      if (a.penalty != null) ...[
+        const SizedBox(height: 26),
+        DetailSection(title: '벌칙', child: _PenaltyCard(appointment: a)),
+      ],
       if (a.isCoordinating && (a.isVotingTime || a.isVotingPlace) && !a.isHost(context.read<AppointmentRepository>().me.id)) ...[
         const SizedBox(height: 20),
         _RegardlessButton(appointment: a, onTap: (selected) => _send(() => context.read<AppointmentRepository>().setRegardless(a.id, selected))),
@@ -203,6 +207,10 @@ class _AppointmentPageState extends State<AppointmentPage> {
           DetailSection(title: '시간', titlePadding: 5, child: _TimeCard(time: a.time, countdown: true)),
           const SizedBox(height: 26),
           DetailSection(title: '장소', titlePadding: 5, child: _PlaceCard(appointmentId: a.id, place: a.place)),
+          if (a.penalty != null) ...[
+            const SizedBox(height: 26),
+            DetailSection(title: '벌칙', titlePadding: 5, child: _PenaltyCard(appointment: a)),
+          ],
         ]),
       ),
       const SizedBox(height: 32),
@@ -744,6 +752,25 @@ class _TimeCard extends StatelessWidget {
 }
 
 /// 정해진 장소 + 현재 날씨. 날씨를 받아오지 못하면 날씨 칸을 숨긴다.
+/// 정한 벌칙. 디자인 없음: 장소 카드와 같은 모양으로 벌칙과 지각 기준을 보여준다. (팀 정책: 늦은 사람 전원)
+class _PenaltyCard extends StatelessWidget {
+  const _PenaltyCard({required this.appointment});
+
+  final Appointment appointment;
+
+  @override
+  Widget build(BuildContext context) => InfoCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Text(appointment.penalty!, style: GamText.body14),
+          ),
+          const SizedBox(height: 4),
+          Text('${appointment.lateThresholdMinutes}분 넘게 늦은 사람 모두', style: GamText.regular13),
+        ]),
+      );
+}
+
 class _PlaceCard extends StatefulWidget {
   const _PlaceCard({required this.appointmentId, required this.place});
 
