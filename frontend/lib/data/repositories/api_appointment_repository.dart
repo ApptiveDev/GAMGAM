@@ -34,7 +34,8 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
   Future<void> load() async {
     try {
       final rooms = await client.get('/api/v1/rooms') as List<dynamic>;
-      _mergeRooms(rooms.cast<Map<String, dynamic>>());
+      final ids = _mergeRooms(rooms.cast<Map<String, dynamic>>());
+      await _loadMembers(ids);
     } catch (_) {
       // 개발 중 서버가 꺼져 있어도 앱 화면은 계속 열리도록 한다.
     }
@@ -49,19 +50,44 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
   @override
   Future<void> refresh() => load();
 
-  void _mergeRooms(Iterable<Map<String, dynamic>> rooms) {
+  /// 방을 그룹으로 넣고 그 id들을 돌려준다. 이미 멤버를 받아 둔 그룹은 멤버를 그대로 둔다.
+  List<String> _mergeRooms(Iterable<Map<String, dynamic>> rooms) {
     final groups = rooms.map(_group).toList();
     _serverRoomIds.addAll(groups.map((g) => g.id));
     mergeServerGroups(groups);
+    return [for (final g in groups) g.id];
   }
 
-  /// 방 응답에는 인원 수만 있어 멤버는 나만 넣어 둔다. 화면은 그룹 멤버 목록을 쓰지 않는다.
-  Group _group(Map<String, dynamic> json) => Group(
-        id: json['id'] as String,
-        name: json['name'] as String,
-        members: [me],
-        createdAt: _instant(json['createdAt']) ?? DateTime.now(),
-      );
+  /// 방 응답에는 인원 수만 있어서 멤버는 [_loadMembers]로 따로 받는다. 받기 전에는 아는 멤버(없으면 나)만 둔다.
+  Group _group(Map<String, dynamic> json) {
+    final id = json['id'] as String;
+    return Group(
+      id: id,
+      name: json['name'] as String,
+      members: findGroup(id)?.members ?? [me],
+      createdAt: _instant(json['createdAt']) ?? DateTime.now(),
+    );
+  }
+
+  /// 방마다 멤버(`GET /rooms/{id}/members`)를 받아 그룹 인원·아바타에 쓴다. 하나가 실패해도 나머지는 반영한다.
+  Future<void> _loadMembers(List<String> roomIds) async {
+    final results = await Future.wait([
+      for (final id in roomIds)
+        client.get('/api/v1/rooms/$id/members').then<List<dynamic>?>((data) => data as List<dynamic>, onError: (_) => null),
+    ]);
+    final groups = <Group>[];
+    for (final (i, data) in results.indexed) {
+      final group = findGroup(roomIds[i]);
+      if (data == null || group == null) continue;
+      final others = [
+        for (final m in data.cast<Map<String, dynamic>>())
+          if (_localId(m['id'] as String) != me.id) Participant(id: m['id'] as String, name: m['name'] as String),
+      ];
+      // 내 방이므로 나는 늘 넣는다. 빠지면 내 그룹 목록에서 사라진다.
+      groups.add(group.copyWith(members: [me, ...others]));
+    }
+    if (groups.isNotEmpty) mergeServerGroups(groups);
+  }
 
   /// 그룹 만들기 = 방 만들기(`POST /rooms`). 실패하면 화면이 입력을 그대로 두고 안내한다.
   @override

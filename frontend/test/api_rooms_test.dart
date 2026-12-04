@@ -63,6 +63,19 @@ void main() {
     expect(repo.findById('a1')!.participants.map((p) => p.name), containsAll(['도윤']));
   });
 
+  test('그룹 멤버는 방 멤버 API로 읽어 인원에 반영한다', () async {
+    final (repo, _) = await load({
+      'GET /api/v1/rooms': [room],
+      'GET /api/v1/rooms/r1/members': [
+        {'id': 'u-me', 'name': '예은', 'owner': true, 'avatarUrl': null},
+        {'id': 'u-2', 'name': '도윤', 'owner': false, 'avatarUrl': null},
+      ],
+    });
+    final group = repo.findGroup('r1')!;
+    expect(group.members.map((m) => m.name), [repo.me.name, '도윤'], reason: '서버의 나는 앱의 나로 바뀐다');
+    expect(repo.myGroups.map((g) => g.id), contains('r1'));
+  });
+
   test('다시 읽으면 새로 들어온 참여자와 서버 벌칙이 반영된다', () async {
     final routes = <String, Object?>{
       'GET /api/v1/rooms': [room],
