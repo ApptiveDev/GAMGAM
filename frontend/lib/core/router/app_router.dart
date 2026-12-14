@@ -13,6 +13,7 @@ import '../../features/group/group_page.dart';
 import '../../features/group/group_search_page.dart';
 import '../../features/groups/groups_page.dart';
 import '../../features/home/home_page.dart';
+import '../../features/invite/group_invite_page.dart';
 import '../../features/invite/invite_page.dart';
 import '../../features/live_map/live_map_page.dart';
 import '../../features/location_setting/location_setting_page.dart';
@@ -73,6 +74,7 @@ GoRouter createRouter({required AuthController auth, String initialLocation = Ap
         ),
 
         GoRoute(path: '/invite/:code', builder: (_, state) => _Legacy(InvitePage(code: state.pathParameters['code']!))),
+        GoRoute(path: '/rooms/invite/:code', builder: (_, state) => GroupInvitePage(code: state.pathParameters['code']!)),
       ],
       errorBuilder: (context, state) => const _Legacy(_NotFoundPage()),
     );
@@ -84,11 +86,11 @@ String? _authRedirect(AuthController auth, GoRouterState state) {
   if (!auth.isLoggedIn) {
     if (atAuth) return null;
     // 초대 링크로 들어왔으면 로그인한 뒤 그 초대 화면으로 돌아간다.
-    return AppRoutes.loginFrom(path.startsWith('/invite/') ? state.uri.toString() : null);
+    return AppRoutes.loginFrom(AppRoutes.isInvite(path) ? state.uri.toString() : null);
   }
   if (!atAuth) return null;
   final from = state.uri.queryParameters['from'];
-  return from != null && from.startsWith('/invite/') ? from : AppRoutes.home;
+  return from != null && AppRoutes.isInvite(from) ? from : AppRoutes.home;
 }
 
 /// 이름 입력처럼 배경이 같은 화면은 밀지 않고 겹쳐서 바꾼다.

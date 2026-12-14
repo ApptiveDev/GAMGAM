@@ -123,11 +123,16 @@ class PlaceThumb extends StatelessWidget {
         child: SizedBox(
           width: 49,
           height: 48,
-          child: place.imageAsset == null
-              ? const ColoredBox(color: GamColors.placeholder, child: Icon(Icons.place_outlined, size: 20, color: GamColors.text400))
-              : Image.asset(place.imageAsset!, fit: BoxFit.cover),
+          child: switch (place) {
+            Place(imageAsset: final asset?) => Image.asset(asset, fit: BoxFit.cover),
+            // 서버 장소 사진. 못 받아오면 사진 없는 장소와 같게 보여준다.
+            Place(imageUrl: final url?) => Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _empty),
+            _ => _empty,
+          },
         ),
       );
+
+  static const _empty = ColoredBox(color: GamColors.placeholder, child: Icon(Icons.place_outlined, size: 20, color: GamColors.text400));
 }
 
 /// "양식 · 도보 8분"

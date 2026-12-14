@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../api/api_client.dart';
 import '../mock/mock_data.dart';
 import '../models/appointment.dart';
 import '../models/decision_template.dart';
@@ -15,9 +16,10 @@ import 'appointment_repository.dart';
 
 /// 메모리에만 저장하는 목업. 앱을 껐다 켜면 초기화된다.
 class MockAppointmentRepository extends AppointmentRepository {
-  MockAppointmentRepository({DateTime? now})
-      : _groups = {for (final g in MockData.groups(now ?? DateTime.now())) g.id: g},
-        _items = {for (final a in MockData.appointments(now ?? DateTime.now())) a.id: a};
+  /// [seed]가 false면 목업 약속·그룹 없이 빈 상태로 시작한다. 서버 저장소([ApiAppointmentRepository])가 쓴다.
+  MockAppointmentRepository({DateTime? now, bool seed = true})
+      : _groups = {if (seed) for (final g in MockData.groups(now ?? DateTime.now())) g.id: g},
+        _items = {if (seed) for (final a in MockData.appointments(now ?? DateTime.now())) a.id: a};
 
   final Map<String, Group> _groups;
   final Map<String, Appointment> _items;
@@ -64,6 +66,21 @@ class MockAppointmentRepository extends AppointmentRepository {
     _groups[group.id] = group;
     notifyListeners();
     return group;
+  }
+
+  /// 목업 그룹은 그룹 id를 초대 코드로 쓴다.
+  @override
+  Future<String> groupInviteLink(String groupId) async => 'https://gamgam.app/rooms/invite/$groupId';
+
+  @override
+  Future<String> joinGroup(String inviteCode) async {
+    await Future.delayed(_latency);
+    final group = _groups[inviteCode.trim()];
+    // 서버와 같은 모양으로 거절한다.
+    if (group == null) throw const ApiException(404, 'INVALID_INVITE_CODE', '잘못된 초대 코드예요.');
+    if (!group.members.any((m) => m.id == me.id)) _groups[group.id] = group.copyWith(members: [...group.members, me]);
+    notifyListeners();
+    return group.id;
   }
 
   @override
@@ -316,6 +333,36 @@ class MockAppointmentRepository extends AppointmentRepository {
   @override
   Future<void> refreshVotes(String appointmentId) async {}
 
+  @override
+  Future<void> refresh() async {}
+
+  @override
+  Future<void> refreshAppointment(String appointmentId) async {}
+
+  @override
+  Future<void> setRegardless(String appointmentId, bool selected) async {
+    _update(appointmentId, (a) {
+      final regardless = [...a.regardlessIds.where((id) => id != me.id), if (selected) me.id];
+      final voted = a.timeOptions.any((o) => o.votedBy(me.id)) || a.placeOptions.any((o) => o.votedBy(me.id));
+      final joined = selected || voted || a.isHost(me.id);
+      return a.copyWith(
+        regardlessIds: regardless,
+        // 서버와 같게: 상관없이 참여는 후보 투표와 함께 고를 수 없다.
+        timeOptions: selected ? [for (final o in a.timeOptions) o.copyWith(voterIds: o.voterIds.where((id) => id != me.id).toList())] : null,
+        placeOptions: selected ? [for (final o in a.placeOptions) o.copyWith(voterIds: o.voterIds.where((id) => id != me.id).toList())] : null,
+        participants: joined
+            ? (a.hasMember(me.id) ? a.participants : [...a.participants, me])
+            : a.participants.where((p) => p.id != me.id).toList(),
+      );
+    });
+  }
+
+  @override
+  Future<List<Place>> recommendPlaces({String? appointmentId, required String category}) async => [
+        for (final (place, tags) in MockData.nearbyPlaces)
+          if (category == '전체' || tags.contains(category)) place,
+      ];
+
   /// 목업은 디자인 시안과 같은 흐림 28°C.
   @override
   Future<({double temperature, int code})?> weatherOf(String appointmentId) async => (temperature: 28.0, code: 3);
@@ -343,29 +390,31 @@ class MockAppointmentRepository extends AppointmentRepository {
   }
 
   /// 서버에서 받은 약속을 기존 목업 상태에 합친다.
-  /// 서버가 아직 모르는 값(그룹, 썸네일, 참여자, 투표 현황)은 앱에 있던 값을 그대로 둔다.
+  /// 서버가 아직 모르는 값(썸네일, 투표 현황)은 앱에 있던 값을 그대로 둔다.
   void mergeServerAppointments(Iterable<Appointment> appointments) {
     for (final server in appointments) {
       final local = _items[server.id];
+      // 서버가 방(roomId)을 알려주면 그 그룹에 넣는다. 모르면 앱에 있던 그룹, 그것도 없으면 첫 그룹.
       _items[server.id] = local == null
-          ? server.copyWith(groupId: myGroups.firstOrNull?.id, imageAsset: MockData.appointmentImages.first)
+          ? server.copyWith(groupId: server.groupId ?? myGroups.firstOrNull?.id, imageAsset: MockData.appointmentImages.first)
           : Appointment(
               id: server.id,
               name: server.name,
               template: server.template,
-              hostId: local.hostId,
+              // 참여자·방장은 서버가 늘 알려주므로 다시 읽을 때마다 서버 값으로 바꾼다(새로 들어온 사람 반영).
+              hostId: server.hostId,
               inviteCode: local.inviteCode,
-              participants: local.participants,
+              participants: server.participants,
               status: server.status,
               timeOptions: local.timeOptions.isEmpty ? server.timeOptions : local.timeOptions,
               placeOptions: local.placeOptions.isEmpty ? server.placeOptions : local.placeOptions,
               confirmedTime: server.confirmedTime ?? local.confirmedTime,
               confirmedPlace: server.confirmedPlace ?? local.confirmedPlace,
-              penalty: local.penalty,
-              lateThresholdMinutes: local.lateThresholdMinutes,
+              penalty: server.penalty ?? local.penalty,
+              lateThresholdMinutes: server.penalty == null ? local.lateThresholdMinutes : server.lateThresholdMinutes,
               penaltyAgreedIds: local.penaltyAgreedIds,
               lateCount: local.lateCount,
-              groupId: local.groupId,
+              groupId: server.groupId ?? local.groupId,
               imageAsset: local.imageAsset,
               createdAt: local.createdAt,
               timeVoteSettings: local.timeVoteSettings,
@@ -381,6 +430,23 @@ class MockAppointmentRepository extends AppointmentRepository {
               sharingMinutesBefore: server.sharingMinutesBefore,
               sharingMinutesAfter: server.sharingMinutesAfter,
             );
+    }
+    notifyListeners();
+  }
+
+  /// 로그아웃·계정 변경 때 앞 계정의 약속·그룹을 모두 지운다.
+  @protected
+  void clearAll() {
+    _items.clear();
+    _groups.clear();
+    notifyListeners();
+  }
+
+  /// 서버에서 받은 방을 그룹으로 넣는다. 같은 id면 이름 등을 서버 값으로 바꾼다.
+  @protected
+  void mergeServerGroups(Iterable<Group> groups) {
+    for (final g in groups) {
+      _groups[g.id] = g;
     }
     notifyListeners();
   }

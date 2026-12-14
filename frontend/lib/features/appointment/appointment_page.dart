@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -21,6 +20,7 @@ import '../../data/models/place.dart';
 import '../../data/repositories/api_appointment_repository.dart';
 import '../../data/repositories/appointment_repository.dart';
 import '../../data/repositories/live_location_repository.dart';
+import '../invite/copy_group_invite.dart';
 import '../live_map/open_live_map.dart';
 import 'confirm_page.dart';
 import 'vote_messages.dart';
@@ -30,6 +30,7 @@ import 'widgets/arrival_row.dart';
 import 'widgets/place_sheet.dart';
 import 'widgets/vote_card.dart';
 import 'widgets/time_sheet.dart';
+import 'widgets/time_pick_parts.dart';
 
 /// 약속 상세. 상태에 따라 네 가지로 보인다.
 /// - 약속 생성 초기화면: 시간·장소 후보가 없다.
@@ -56,10 +57,25 @@ class _AppointmentPageState extends State<AppointmentPage> {
   /// 배경 하늘색이 내용과 함께 위로 올라가도록 [PinkFrame]에 넘긴다.
   final _scroll = ScrollController();
 
+  /// 주소로 바로 들어와 목록에 없던 약속을 서버에서 받는 중.
+  var _fetching = false;
+
   @override
   void initState() {
     super.initState();
-    context.read<AppointmentRepository>().refreshVotes(widget.appointmentId);
+    _open();
+  }
+
+  /// 약속을 서버에서 다시 읽고(`GET /appointments/{id}`) 투표 현황을 받는다.
+  /// 목록에 없으면(링크로 바로 들어옴) 받는 동안 "찾을 수 없어요" 대신 로딩을 보여준다.
+  Future<void> _open() async {
+    final repo = context.read<AppointmentRepository>();
+    final missing = repo.findById(widget.appointmentId) == null;
+    if (missing) setState(() => _fetching = true);
+    await repo.refreshAppointment(widget.appointmentId);
+    if (!mounted) return;
+    if (missing) setState(() => _fetching = false);
+    await repo.refreshVotes(widget.appointmentId);
   }
 
   @override
@@ -72,7 +88,9 @@ class _AppointmentPageState extends State<AppointmentPage> {
   Widget build(BuildContext context) {
     final repo = context.watch<AppointmentRepository>();
     final a = repo.findById(widget.appointmentId);
-    if (a == null) return const _MissingAppointment();
+    if (a == null) {
+      return _fetching ? const PinkFrame(child: Center(child: CircularProgressIndicator(color: Colors.white))) : const _MissingAppointment();
+    }
     final now = DateTime.now();
     // 위치 공유 창이 열린 뒤부터 당일 화면(지도·남은 시간·도착 현황)으로 바뀐다.
     final startsAt = a.sharingStartsAt;
@@ -120,6 +138,14 @@ class _AppointmentPageState extends State<AppointmentPage> {
         trailing: editPlace ? _VoteMenu(onShare: () => _Header._copyInvite(context, a), onEdit: () => _editPlace(a)) : null,
         child: a.isVotingPlace ? _placeVote(a) : _PlaceCard(appointmentId: a.id, place: a.place),
       ),
+      if (a.penalty != null) ...[
+        const SizedBox(height: 26),
+        DetailSection(title: '벌칙', child: _PenaltyCard(appointment: a)),
+      ],
+      if (a.isCoordinating && (a.isVotingTime || a.isVotingPlace) && !a.isHost(context.read<AppointmentRepository>().me.id)) ...[
+        const SizedBox(height: 20),
+        _RegardlessButton(appointment: a, onTap: (selected) => _send(() => context.read<AppointmentRepository>().setRegardless(a.id, selected))),
+      ],
       if (a.isVotingPlace) ...[
         const SizedBox(height: 36),
         _recommendations(a),
@@ -183,6 +209,10 @@ class _AppointmentPageState extends State<AppointmentPage> {
           DetailSection(title: '시간', titlePadding: 5, child: _TimeCard(time: a.time, countdown: true)),
           const SizedBox(height: 26),
           DetailSection(title: '장소', titlePadding: 5, child: _PlaceCard(appointmentId: a.id, place: a.place)),
+          if (a.penalty != null) ...[
+            const SizedBox(height: 26),
+            DetailSection(title: '벌칙', titlePadding: 5, child: _PenaltyCard(appointment: a)),
+          ],
         ]),
       ),
       const SizedBox(height: 32),
@@ -278,11 +308,24 @@ class _AppointmentPageState extends State<AppointmentPage> {
     );
   }
 
+  /// 약속 상세의 추천 장소: 서버 추천 "전체"(내 저장 장소 + 같은 방에서 갔던 장소). 한 번 받아 두고 새로고침으로 4개씩 넘긴다.
+  Future<List<Place>>? _recommended;
+
   Widget _recommendations(Appointment a) {
     const perPage = 4;
-    final all = MockData.nearbyPlaces.map((e) => e.$1).toList();
-    final start = (_recommendPage * perPage) % all.length;
-    final shown = [for (var i = 0; i < perPage; i++) all[(start + i) % all.length]];
+    _recommended ??= context.read<AppointmentRepository>().recommendPlaces(appointmentId: a.id, category: '전체');
+    return FutureBuilder<List<Place>>(
+      future: _recommended,
+      builder: (context, snapshot) {
+        final all = snapshot.data ?? const <Place>[];
+        final start = all.isEmpty ? 0 : (_recommendPage * perPage) % all.length;
+        final shown = [for (var i = 0; i < perPage && i < all.length; i++) all[(start + i) % all.length]];
+        return _recommendationList(a, shown, loading: snapshot.connectionState != ConnectionState.done, more: all.length > perPage);
+      },
+    );
+  }
+
+  Widget _recommendationList(Appointment a, List<Place> shown, {required bool loading, required bool more}) {
     return Column(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(10, 10, 7, 10),
@@ -301,6 +344,12 @@ class _AppointmentPageState extends State<AppointmentPage> {
         ]),
       ),
       const SizedBox(height: 20),
+      // 서버 추천이 없거나(새 방) 불러오지 못하면 안내만 둔다. 더보기에서 분류·검색으로 찾을 수 있다.
+      if (!loading && shown.isEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Text('아직 추천할 장소가 없어요. 더보기에서 검색해 보세요', style: GamText.body13.copyWith(color: GamColors.text500)),
+        ),
       for (final (i, place) in shown.indexed)
         PlaceListRow(
           place: place,
@@ -308,14 +357,16 @@ class _AppointmentPageState extends State<AppointmentPage> {
           divider: GamColors.cardBorder,
           onAdd: () => _addPlace(a, place),
         ),
-      const SizedBox(height: 10),
-      PillButton(
-        '새로고침',
-        style: PillStyle.light,
-        textStyle: GamText.button12,
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
-        onTap: () => setState(() => _recommendPage++),
-      ),
+      if (more) ...[
+        const SizedBox(height: 10),
+        PillButton(
+          '새로고침',
+          style: PillStyle.light,
+          textStyle: GamText.button12,
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
+          onTap: () => setState(() => _recommendPage++),
+        ),
+      ],
     ]);
   }
 
@@ -399,8 +450,7 @@ class _AppointmentPageState extends State<AppointmentPage> {
   }
 
   Future<void> _confirmPlace(Appointment a) async {
-    ConfirmOption<Place> option(Place p, [int votes = 0]) =>
-        ConfirmOption(value: p, label: VoteOptionLabel.place(p), text: p.name, votes: votes);
+    ConfirmOption<Place> option(Place p, [int votes = 0]) => ConfirmOption(value: p, label: VoteOptionLabel.place(p), text: p.name, votes: votes);
     final repo = context.read<AppointmentRepository>();
     final place = await openConfirmPage<Place>(
       context,
@@ -446,6 +496,8 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = appointment;
+    final me = context.read<AppointmentRepository>().me.id;
+    final host = a.isHost(me);
     final status = switch (a.status) {
       AppointmentStatus.coordinating => '조율중',
       AppointmentStatus.confirmed => '확정',
@@ -461,19 +513,22 @@ class _Header extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 Expanded(child: Text(a.name, style: GamText.title20, maxLines: 2, overflow: TextOverflow.ellipsis)),
-                const SizedBox(width: 8),
-                GestureDetector(
-                  onTap: () => context.push(AppRoutes.rename(a.id)),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
-                    decoration: BoxDecoration(
-                      color: GamColors.blueChip,
-                      borderRadius: BorderRadius.circular(25),
-                      border: Border.all(color: GamColors.blueChipBorder, width: 1.3),
+                // 이름 바꾸기는 약속장만 한다(서버도 약속장만 받는다).
+                if (host) ...[
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: () => context.push(AppRoutes.rename(a.id)),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+                      decoration: BoxDecoration(
+                        color: GamColors.blueChip,
+                        borderRadius: BorderRadius.circular(25),
+                        border: Border.all(color: GamColors.blueChipBorder, width: 1.3),
+                      ),
+                      child: Text('변경', style: GamText.meta11.copyWith(color: Colors.white)),
                     ),
-                    child: Text('변경', style: GamText.meta11.copyWith(color: Colors.white)),
                   ),
-                ),
+                ],
               ]),
               const SizedBox(height: 16),
               MemberAvatars(a.participants),
@@ -482,7 +537,11 @@ class _Header extends StatelessWidget {
         ),
       ]),
       const SizedBox(height: 10),
-      MetaLine(leading: const GamIcon('ic_calendar_clock', size: 16), parts: [status, '${a.participants.length}명 참여']),
+      MetaLine(
+        leading: const GamIcon('ic_calendar_clock', size: 16),
+        // 방 멤버는 참여 전에도 약속을 본다. 투표하거나 상관없이 참여하면 참여자가 된다.
+        parts: [status, '${a.participants.length}명 참여', if (!a.hasMember(me)) '나는 참여 전'],
+      ),
       const SizedBox(height: 16),
       SizedBox(
         height: 52,
@@ -492,7 +551,18 @@ class _Header extends StatelessWidget {
             child: const Tooltip(message: '초대 링크 복사', child: GamIcon('ic_share', size: 22)),
           ),
           const SizedBox(width: 26),
-          const GamIcon('ic_dots_vertical', size: 22),
+          // 디자인에는 메뉴 내용이 없다. 벌칙은 시간·장소가 둘 다 정해지기 전까지 약속장만 정한다.
+          if (host && a.isCoordinating)
+            PopupMenuButton<void>(
+              tooltip: '더보기',
+              padding: EdgeInsets.zero,
+              itemBuilder: (_) => [
+                PopupMenuItem(onTap: () => context.push(AppRoutes.penalty(a.id)), child: Text(a.penalty == null ? '벌칙 정하기' : '벌칙 바꾸기')),
+              ],
+              child: const GamIcon('ic_dots_vertical', size: 22),
+            )
+          else
+            const GamIcon('ic_dots_vertical', size: 22),
           const Spacer(),
           if (live)
             PillButton(
@@ -507,10 +577,7 @@ class _Header extends StatelessWidget {
     ]);
   }
 
-  static void _copyInvite(BuildContext context, Appointment a) {
-    Clipboard.setData(ClipboardData(text: context.read<AppointmentRepository>().inviteLink(a)));
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('초대 링크를 복사했어요')));
-  }
+  static void _copyInvite(BuildContext context, Appointment a) => copyGroupInvite(context, a.groupId);
 }
 
 /// 투표 중인 섹션 제목 아래 "방금 전 · 30분 후 종료". 남은 시간이 줄어들도록 30초마다 다시 그린다.
@@ -686,6 +753,25 @@ class _TimeCard extends StatelessWidget {
 }
 
 /// 정해진 장소 + 현재 날씨. 날씨를 받아오지 못하면 날씨 칸을 숨긴다.
+/// 정한 벌칙. 디자인 없음: 장소 카드와 같은 모양으로 벌칙과 지각 기준을 보여준다. (팀 정책: 늦은 사람 전원)
+class _PenaltyCard extends StatelessWidget {
+  const _PenaltyCard({required this.appointment});
+
+  final Appointment appointment;
+
+  @override
+  Widget build(BuildContext context) => InfoCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Text(appointment.penalty!, style: GamText.body14),
+          ),
+          const SizedBox(height: 4),
+          Text('${appointment.lateThresholdMinutes}분 넘게 늦은 사람 모두', style: GamText.regular13),
+        ]),
+      );
+}
+
 class _PlaceCard extends StatefulWidget {
   const _PlaceCard({required this.appointmentId, required this.place});
 
@@ -800,6 +886,33 @@ class PlaceListRow extends StatelessWidget {
           ),
         ]),
       );
+}
+
+/// 시간·장소 상관없이 참여하기. 디자인 없음: 투표 대신 "언제 어디든 좋아요"로 참여한다.
+/// 서버에서 후보 투표와 함께 고를 수 없어 고르면 내 투표가 지워진다.
+class _RegardlessButton extends StatelessWidget {
+  const _RegardlessButton({required this.appointment, required this.onTap});
+
+  final Appointment appointment;
+  final ValueChanged<bool> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final me = context.read<AppointmentRepository>().me.id;
+    final selected = appointment.regardlessIds.contains(me);
+    return GestureDetector(
+      onTap: () => onTap(!selected),
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(children: [
+          PickCheck(on: selected),
+          const SizedBox(width: 8),
+          Expanded(child: Text('시간·장소 상관없이 참여할게요', style: GamText.body14)),
+        ]),
+      ),
+    );
+  }
 }
 
 class _MissingAppointment extends StatelessWidget {

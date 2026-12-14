@@ -12,9 +12,15 @@ import '../models/vote_settings.dart';
 /// 서버에 있는 기능은 [ApiAppointmentRepository]가, 아직 없는 기능은 [MockAppointmentRepository]가 맡는다.
 ///
 /// 읽기는 캐시된 값을 동기로, 쓰기는 서버 호출을 가정해 Future로 둔다.
+/// 목록을 서버에서 읽는 상태. 화면은 불러오는 중·실패(다시 시도)를 정상적인 빈 목록과 구분해 보여준다.
+enum LoadStatus { loading, ready, failed }
+
 abstract class AppointmentRepository extends ChangeNotifier {
   /// 로그인한 사용자.
   Participant get me;
+
+  /// 마지막 목록 읽기 결과. 목업은 늘 [LoadStatus.ready].
+  LoadStatus get loadStatus => LoadStatus.ready;
 
   /// 내가 들어가 있는 그룹(폴더), 만든 순서대로.
   List<Group> get myGroups;
@@ -30,12 +36,26 @@ abstract class AppointmentRepository extends ChangeNotifier {
   Appointment? findById(String id);
   Appointment? findByInviteCode(String code);
 
+  /// 내 그룹·약속 목록을 다시 받아온다. 다른 사람이 만든 약속이나 새 참여자를 앱 재시작 없이 보여준다.
+  Future<void> refresh();
+
+  /// 약속 하나를 서버에서 다시 읽는다(`GET /appointments/{id}`). 주소로 바로 들어와 목록에 없을 때도 쓴다.
+  Future<void> refreshAppointment(String appointmentId);
+
+  /// 시간·장소 상관없이 참여하기. 고르면 내 후보 투표는 지워지고 참여자가 된다.
+  Future<void> setRegardless(String appointmentId, bool selected);
+
   /// 약속 상세를 열 때 투표 현황(후보·득표·투표 설정·마감 상태)을 다시 받아온다.
   Future<void> refreshVotes(String appointmentId);
 
   /// 확정 장소의 현재 날씨. 기온은 섭씨, code는 WMO 날씨 코드. 약속 시각의 예보가 아니다.
   /// 장소에 좌표가 없거나 날씨를 받아오지 못하면 null.
   Future<({double temperature, int code})?> weatherOf(String appointmentId);
+
+  /// 추천 장소 페이지의 분류별 장소. "전체"는 약속 상세의 추천 목록에 쓴다.
+  /// 분류별 장소. [appointmentId]가 있으면 같은 방에서 갔던 장소도 섞는다.
+  /// 서버 추천이 없으면 빈 목록이고, 불러오지 못하면 예외를 던진다.
+  Future<List<Place>> recommendPlaces({String? appointmentId, required String category});
 
   /// 장소·주소 검색(카카오). [near]가 있으면 그 근처부터 찾는다.
   /// [attribution]은 데이터 출처로, 결과와 함께 화면에 보여줘야 한다. 서버 검색 기능이 꺼져 있으면 예외(503).
@@ -45,6 +65,13 @@ abstract class AppointmentRepository extends ChangeNotifier {
   String inviteLink(Appointment appointment);
 
   Future<Group> createGroup(String name);
+
+  /// 그룹 초대 링크. 팀 정책상 약속이 아니라 그룹(방)으로만 초대한다.
+  Future<String> groupInviteLink(String groupId);
+
+  /// 그룹 초대 코드로 들어가고 그 그룹 id를 돌려준다. 이미 들어가 있어도 성공이다.
+  /// 잘못됐거나 재발급으로 폐기된 코드면 예외를 던진다.
+  Future<String> joinGroup(String inviteCode);
 
   /// 이름만 정해서 그룹 안에 약속을 만든다. 시간·장소는 약속 상세에서 투표로 정한다.
   Future<Appointment> createAppointment({required String groupId, required String name});

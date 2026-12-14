@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -12,6 +11,7 @@ import '../../core/widgets/layout.dart';
 import '../../core/widgets/tags.dart';
 import '../../data/models/appointment.dart';
 import '../../data/repositories/appointment_repository.dart';
+import '../invite/copy_group_invite.dart';
 
 /// 05 · 확정 완료 + 공유 (웹에서 열면 앱 설치 유도)
 class ConfirmedPage extends StatelessWidget {
@@ -36,7 +36,7 @@ class ConfirmedPage extends StatelessWidget {
           const SizedBox(height: 16),
           _ConfirmedCard(appointment: a),
           const SizedBox(height: 16),
-          const _DayOfInfo(),
+          _DayOfInfo(appointment: a),
           if (noApp.isNotEmpty) ...[
             const SizedBox(height: 12),
             _InstallStatus(appointment: a, noAppIds: {for (final p in noApp) p.id}),
@@ -52,11 +52,8 @@ class ConfirmedPage extends StatelessWidget {
         const SizedBox(height: 8),
         OutlinedButton(
           // TODO: 카카오톡 공유 SDK 연결. 지금은 링크 복사로 대신한다.
-          onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: repo.inviteLink(a)));
-            if (!context.mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('링크를 복사했어요. 카카오톡에 붙여넣어 보내주세요')));
-          },
+          // 팀 정책상 약속이 아니라 이 약속이 든 그룹으로 초대한다.
+          onPressed: () => copyGroupInvite(context, a.groupId),
           child: const Text('카카오톡으로 공유'),
         ),
       ]),
@@ -119,9 +116,11 @@ class _ConfirmedCard extends StatelessWidget {
   }
 }
 
-/// 당일에 쓸 수 있는 기능 안내. (위치는 2시간 전부터 도착까지만)
+/// 당일에 쓸 수 있는 기능 안내. (위치는 약속의 공유 시간 안에서만)
 class _DayOfInfo extends StatelessWidget {
-  const _DayOfInfo();
+  const _DayOfInfo({required this.appointment});
+
+  final Appointment appointment;
 
   static const _items = ['친구들이 어디쯤 왔는지 실시간으로 보기', '늦는 친구 콕 찌르기', '집에서 나오면 자동으로 출발 알림'];
 
@@ -144,13 +143,13 @@ class _DayOfInfo extends StatelessWidget {
             ),
           const Divider(),
           const SizedBox(height: 10),
-          const Text.rich(
+          Text.rich(
             TextSpan(children: [
-              TextSpan(text: '위치는 '),
-              TextSpan(text: '약속 2시간 전부터 도착할 때까지만', style: TextStyle(fontWeight: FontWeight.w600, color: AppColors.textBody)),
-              TextSpan(text: ' 공유돼요.'),
+              const TextSpan(text: '위치는 '),
+              TextSpan(text: '${appointment.sharingWindowText}만', style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.textBody)),
+              const TextSpan(text: ' 공유돼요.'),
             ]),
-            style: TextStyle(fontSize: 12, color: AppColors.textSub),
+            style: const TextStyle(fontSize: 12, color: AppColors.textSub),
           ),
         ]),
       );

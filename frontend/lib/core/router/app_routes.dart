@@ -36,4 +36,10 @@ abstract final class AppRoutes {
 
   // 초대 링크로 입장
   static String invite(String code) => '/invite/$code';
+
+  /// 그룹(방) 초대 링크. 서버가 주는 공유 주소가 이 경로다(`{공유 주소}/rooms/invite/{code}`).
+  static String groupInvite(String code) => '/rooms/invite/$code';
+
+  /// 로그인을 거쳐도 돌아갈 초대 화면인지.
+  static bool isInvite(String path) => path.startsWith('/invite/') || path.startsWith('/rooms/invite/');
 }

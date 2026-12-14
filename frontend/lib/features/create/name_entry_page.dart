@@ -7,6 +7,7 @@ import '../../core/theme/gam_colors.dart';
 import '../../core/theme/gam_text.dart';
 import '../../core/widgets/gam/gam_buttons.dart';
 import '../../core/widgets/gam/pink_frame.dart';
+import '../../data/api/api_client.dart';
 import '../../data/repositories/appointment_repository.dart';
 
 /// 그룹 폴더(방) 생성화면 / 그룹 → + 버튼 → 약속 생성화면.
@@ -64,18 +65,32 @@ class _NameEntryPageState extends State<NameEntryPage> {
     if (name.isEmpty || _saving) return;
     setState(() => _saving = true);
     final repo = context.read<AppointmentRepository>();
-    switch (widget._kind) {
-      case _Kind.group:
-        final group = await repo.createGroup(name);
-        if (mounted) context.pushReplacement(AppRoutes.group(group.id));
-      case _Kind.appointment:
-        final appointment = await repo.createAppointment(groupId: widget.groupId!, name: name);
-        if (mounted) context.pushReplacement(AppRoutes.room(appointment.id));
-      case _Kind.rename:
-        await repo.rename(widget.appointmentId!, name);
-        if (mounted) context.pop();
+    try {
+      switch (widget._kind) {
+        case _Kind.group:
+          final group = await repo.createGroup(name);
+          if (mounted) context.pushReplacement(AppRoutes.group(group.id));
+        case _Kind.appointment:
+          // 서버가 돌려준 약속 id로 상세를 연다.
+          final appointment = await repo.createAppointment(groupId: widget.groupId!, name: name);
+          if (mounted) context.pushReplacement(AppRoutes.room(appointment.id));
+        case _Kind.rename:
+          await repo.rename(widget.appointmentId!, name);
+          if (mounted) context.pop();
+      }
+    } catch (e) {
+      // 실패하면 쓴 이름을 그대로 두고 다시 누를 수 있게 한다.
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_errorMessage(e))));
     }
   }
+
+  String _errorMessage(Object error) => switch (error) {
+        ApiException(statusCode: 403) => widget._kind == _Kind.rename ? '약속장만 이름을 바꿀 수 있어요' : '이 그룹에 약속을 만들 수 없어요',
+        ApiException(statusCode: 400) => '이름은 50자까지 쓸 수 있어요',
+        _ => '저장하지 못했어요. 잠시 후 다시 시도해 주세요',
+      };
 
   @override
   Widget build(BuildContext context) => PinkFrame(

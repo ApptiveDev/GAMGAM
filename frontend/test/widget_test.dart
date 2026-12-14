@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gamgam/app.dart';
+import 'package:gamgam/core/widgets/gam/gam_icon.dart';
 import 'package:gamgam/data/models/appointment.dart';
 import 'package:gamgam/data/models/place.dart';
 import 'package:gamgam/data/models/vote_settings.dart';
@@ -51,12 +53,20 @@ void main() {
   testWidgets('홈: 인사, 가장 가까운 약속 카운트다운, 내 약속 카드', (tester) async {
     await open(tester);
 
-    expect(find.text('Hello,\n예은.'), findsOneWidget);
+    expect(find.text('Hello,\nthere.'), findsOneWidget, reason: '홈 인사는 이름 대신 고정 문구다');
     expect(find.text('약속까지'), findsNothing, reason: '약속 이름과 한 줄로 붙어 있다');
     expect(find.textContaining('홍대 저녁 모임'), findsWidgets);
     expect(find.text('토요일 등산'), findsOneWidget);
     // 내가 참여하지 않은 약속은 안 보인다.
     expect(find.text('금요일 보드게임'), findsNothing);
+  });
+
+  testWidgets('홈 카운트다운의 "더보기 >"를 누르면 그 약속 상세로 간다', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('더보기 >'));
+    await tester.pumpAndSettle();
+    expect(find.text('홍대 저녁 모임'), findsWidgets);
+    expect(find.text('지도에서 보기'), findsOneWidget, reason: '곧 시작하는 약속의 상세');
   });
 
   testWidgets('그룹 탭 → 앱티브 → 필터와 검색', (tester) async {
@@ -212,16 +222,69 @@ void main() {
     expect(find.text('이몸 도착 완료'), findsOneWidget);
   });
 
-  testWidgets('약속 이름 변경', (tester) async {
-    final repo = await open(tester, at: '/appointments/a-seongsu');
+  testWidgets('클립보드가 막혀 복사가 실패하면 초대 링크를 창으로 보여준다', (tester) async {
+    // https가 아닌 개발용 IP 주소의 웹처럼 클립보드 쓰기가 늘 실패한다.
+    var copyCalls = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copyCalls++;
+        throw PlatformException(code: 'copy_fail');
+      }
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await open(tester, at: '/groups/g-aptive');
 
+    await tester.tap(find.byWidgetPredicate((w) => w is GamIcon && w.name == 'ic_share'));
+    await tester.pumpAndSettle();
+    expect(copyCalls, 1);
+    expect(find.text('그룹 초대 링크'), findsOneWidget);
+    expect(find.text('https://gamgam.app/rooms/invite/g-aptive'), findsOneWidget);
+
+    // 창의 "복사"도 실패하면 직접 복사하라고 안내하고 창은 그대로 둔다.
+    await tester.tap(find.text('복사'));
+    await tester.pumpAndSettle();
+    expect(copyCalls, 2);
+    expect(find.text('복사하지 못했어요. 링크 칸을 길게 눌러 복사해 주세요'), findsOneWidget);
+    expect(find.text('그룹 초대 링크'), findsOneWidget);
+  });
+
+  testWidgets('초대 코드 끝이 잘린 링크는 만료가 아니라 잘렸다고 안내한다', (tester) async {
+    await open(tester, at: '/rooms/invite/a98f9679-54e7-4e34-99c3-4cdd');
+    await tester.tap(find.text('참여하기'));
+    await settle(tester);
+    expect(find.text('링크가 잘렸어요'), findsOneWidget);
+    expect(find.text('만료된 초대 링크예요'), findsNothing);
+  });
+
+  testWidgets('완전히 잘못된 초대 코드는 만료로 안내한다', (tester) async {
+    await open(tester, at: '/rooms/invite/abc');
+    await tester.tap(find.text('참여하기'));
+    await settle(tester);
+    expect(find.text('만료된 초대 링크예요'), findsOneWidget);
+  });
+
+  testWidgets('벌칙을 정한 약속은 상세에 벌칙과 지각 기준이 보인다', (tester) async {
+    await open(tester, at: '/appointments/a-hongdae');
+    await tester.scrollUntilVisible(find.text('커피 사기'), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('커피 사기'), findsOneWidget);
+    expect(find.text('10분 넘게 늦은 사람 모두'), findsOneWidget);
+  });
+
+  testWidgets('약속장이 아니면 약속 이름 변경 버튼이 없다', (tester) async {
+    await open(tester, at: '/appointments/a-seongsu');
+    expect(find.text('변경'), findsNothing);
+  });
+
+  testWidgets('약속장은 약속 이름을 바꾼다', (tester) async {
+    final repo = await open(tester, at: '/appointments/a-meat');
     await tester.tap(find.text('변경'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '성수 점심');
+    await tester.enterText(find.byType(TextField), '퇴근 후 삼겹살');
     await tester.pump();
     await tester.tap(find.text('변경'));
     await settle(tester);
-    expect(repo.findById('a-seongsu')!.name, '성수 점심');
-    expect(find.text('성수 점심'), findsOneWidget);
+    expect(repo.findById('a-meat')!.name, '퇴근 후 삼겹살');
+    expect(find.text('퇴근 후 삼겹살'), findsOneWidget);
   });
 }
