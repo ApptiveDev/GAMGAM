@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../data/api/auth_controller.dart';
 import '../../features/appointment/appointment_page.dart';
 import '../../features/appointment/place_picker_page.dart';
-import '../../features/arrival/arrival_page.dart';
+import '../../features/arrival/arrival_story_page.dart';
 import '../../features/auth/login_page.dart';
 import '../../features/auth/signup_page.dart';
 import '../../features/confirmed/confirmed_page.dart';
@@ -70,7 +70,7 @@ GoRouter createRouter({required AuthController auth, String initialLocation = Ap
                   : _Legacy(LocationSettingPage(appointmentId: state.pathParameters['id']!)),
             ),
             GoRoute(path: 'live', builder: (_, state) => _Legacy(LiveMapPage(appointmentId: state.pathParameters['id']!))),
-            GoRoute(path: 'arrival', builder: (_, state) => _Legacy(ArrivalPage(appointmentId: state.pathParameters['id']!))),
+            GoRoute(path: 'arrival', builder: (_, state) => ArrivalStoryPage(appointmentId: state.pathParameters['id']!)),
           ],
         ),
 

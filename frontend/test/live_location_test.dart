@@ -5,6 +5,7 @@ import 'package:gamgam/data/models/live_location.dart';
 import 'package:gamgam/data/models/poke_note.dart';
 import 'package:gamgam/data/repositories/mock_appointment_repository.dart';
 import 'package:gamgam/data/repositories/mock_live_location_repository.dart';
+import 'package:gamgam/features/arrival/arrival_story_page.dart';
 import 'package:gamgam/features/live_map/widgets/person_card.dart';
 import 'package:gamgam/features/poke/widgets/received_note.dart';
 
@@ -81,18 +82,71 @@ void main() {
     await advance(tester);
     expect(received, findsNothing);
 
-    // 1초 = 1분. 약 1분 뒤 모두 도착하면 09로 넘어간다.
+    // 1초 = 1분. 약 1분 뒤 모두 도착하면 09 스토리로 넘어간다.
     await advance(tester, seconds: 60);
     await tester.pumpAndSettle();
-    expect(find.text('다 모였어요!'), findsOneWidget);
-    expect(find.text('민준님 12분 늦음'), findsOneWidget);
-    expect(find.text('커피 사기'), findsOneWidget);
+    final a = repo.findById('a-hongdae')!;
+    final late = latecomersOf(live.session('a-hongdae')!);
+    expect(late, isNotEmpty);
+    expect(find.text('${a.name}의'), findsOneWidget);
+    expect(find.text('모임시간 종료'), findsOneWidget);
 
-    await tester.tap(find.text('정산 완료'));
+    // 오른쪽을 누르면 다음 장: 벌칙과 가장 늦은 사람.
+    final size = tester.getSize(find.byType(ArrivalStoryPage));
+    await tester.tapAt(Offset(size.width * 0.8, size.height / 2));
+    await tester.pumpAndSettle();
+    expect(find.text('커피 사기'), findsOneWidget);
+    final (latest, duration) = late.first;
+    final others = late.length - 1;
+    expect(find.text(others > 0 ? '${latest.participant.name} 외 $others명' : latest.participant.name), findsOneWidget);
+    expect(find.text(lateText(duration)), findsOneWidget);
+
+    // 왼쪽을 누르면 이전 장, 오른쪽 두 번이면 탑 5.
+    await tester.tapAt(Offset(size.width * 0.2, size.height / 2));
+    await tester.pumpAndSettle();
+    expect(find.text('모임시간 종료'), findsOneWidget);
+    await tester.tapAt(Offset(size.width * 0.8, size.height / 2));
+    await tester.tapAt(Offset(size.width * 0.8, size.height / 2));
+    await tester.pumpAndSettle();
+    expect(find.text('${a.name}의 탑 5'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+
+    // 약속장이 닫으면 정산 완료 후 홈으로 간다.
+    await tester.tap(find.byTooltip('닫기'));
+    await advance(tester);
     await tester.pumpAndSettle();
     final done = repo.findById('a-hongdae')!;
     expect(done.isCompleted, isTrue);
-    expect(done.lateCount, 1);
+    expect(done.lateCount, late.length);
+    expect(find.byType(ArrivalStoryPage), findsNothing);
+  });
+
+  testWidgets('정산에 실패하면 스토리에 남아 안내하고, 다시 닫을 수 있다', (tester) async {
+    final repo = _FailingCompleteRepository();
+    final live = MockLiveLocationRepository(meId: repo.me.id, tick: _tick);
+    addTearDown(live.dispose);
+    await live.setShareLevel('a-hongdae', ShareLevel.all);
+    await tester.pumpWidget(GamgamApp(repository: repo, liveRepository: live, initialLocation: '/appointments/a-hongdae/live'));
+    await advance(tester, seconds: 61);
+    await tester.pumpAndSettle();
+    expect(find.text('모임시간 종료'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('닫기'));
+    await tester.pumpAndSettle();
+    expect(repo.attempts, 1);
+    expect(find.text('정산하지 못했어요. 잠시 후 다시 시도해 주세요'), findsOneWidget);
+    expect(find.byType(ArrivalStoryPage), findsOneWidget);
+
+    await tester.tap(find.byTooltip('닫기'));
+    await tester.pumpAndSettle();
+    expect(repo.attempts, 2);
+  });
+
+  test('지각 시간 문구는 실제 늦은 만큼 보여준다', () {
+    expect(lateText(const Duration(seconds: 17)), '17초나!! 지각함');
+    expect(lateText(const Duration(minutes: 3, seconds: 20)), '3분이나!! 지각함');
+    expect(lateText(const Duration(hours: 1, minutes: 5)), '1시간 5분이나!! 지각함');
+    expect(lateText(const Duration(hours: 2)), '2시간이나!! 지각함');
   });
 
   testWidgets('위치 공유 동의: 약속·그룹·종료 시각·멤버를 보여주고, 시작하지 않고 나가면 저장하지 않아 다음에 다시 묻는다', (tester) async {
@@ -217,4 +271,15 @@ void main() {
     expect(find.text('아직 위치 공유 전이에요'), findsOneWidget);
     expect(live.session('a-hiking'), isNull);
   });
+}
+
+/// 정산 완료를 서버가 늘 거절하는 저장소.
+class _FailingCompleteRepository extends MockAppointmentRepository {
+  var attempts = 0;
+
+  @override
+  Future<void> complete(String appointmentId, {required int lateCount}) async {
+    attempts++;
+    throw Exception('서버 오류');
+  }
 }
