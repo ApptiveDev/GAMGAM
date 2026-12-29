@@ -390,13 +390,13 @@ class MockAppointmentRepository extends AppointmentRepository {
   }
 
   /// 서버에서 받은 약속을 기존 목업 상태에 합친다.
-  /// 서버가 아직 모르는 값(썸네일, 투표 현황)은 앱에 있던 값을 그대로 둔다.
+  /// 서버가 아직 모르는 값(투표 현황)은 앱에 있던 값을 그대로 둔다. 사진은 서버 대표 이미지([Appointment.coverImageUrl])를 쓴다.
   void mergeServerAppointments(Iterable<Appointment> appointments) {
     for (final server in appointments) {
       final local = _items[server.id];
       // 서버가 방(roomId)을 알려주면 그 그룹에 넣는다. 모르면 앱에 있던 그룹, 그것도 없으면 첫 그룹.
       _items[server.id] = local == null
-          ? server.copyWith(groupId: server.groupId ?? myGroups.firstOrNull?.id, imageAsset: MockData.appointmentImages.first)
+          ? server.copyWith(groupId: server.groupId ?? myGroups.firstOrNull?.id)
           : Appointment(
               id: server.id,
               name: server.name,
@@ -416,6 +416,7 @@ class MockAppointmentRepository extends AppointmentRepository {
               lateCount: local.lateCount,
               groupId: server.groupId ?? local.groupId,
               imageAsset: local.imageAsset,
+              coverImageUrl: server.coverImageUrl,
               createdAt: local.createdAt,
               timeVoteSettings: local.timeVoteSettings,
               placeVoteSettings: local.placeVoteSettings,

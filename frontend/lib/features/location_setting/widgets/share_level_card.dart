@@ -101,7 +101,7 @@ class _PreviewPainter extends CustomPainter {
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.4,
         );
-      case ShareLevel.close:
+      case ShareLevel.close || ShareLevel.all:
         canvas.drawCircle(center.translate(0, -3), 6.5, Paint()..color = AppColors.textSub);
     }
   }

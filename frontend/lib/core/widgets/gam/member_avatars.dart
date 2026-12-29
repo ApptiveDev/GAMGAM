@@ -3,8 +3,9 @@ import 'package:flutter/material.dart';
 import '../../../data/models/participant.dart';
 import '../../theme/gam_colors.dart';
 import '../../theme/gam_text.dart';
+import 'server_image.dart';
 
-/// 프로필 사진 원. 사진이 없으면 이름 첫 글자.
+/// 프로필 사진 원. 서버 사진 → 앱 번들 사진 순으로 쓰고, 둘 다 없으면 이름 첫 글자.
 class PhotoAvatar extends StatelessWidget {
   const PhotoAvatar(this.participant, {super.key, this.size = 24, this.borderWidth = 0.7});
 
@@ -25,7 +26,9 @@ class PhotoAvatar extends StatelessWidget {
         border: Border.all(color: GamColors.text800, width: borderWidth),
       ),
       alignment: Alignment.center,
-      child: image != null
+      child: participant.avatarUrl != null
+          ? SizedBox.square(dimension: size, child: ProfileImage(participant))
+          : image != null
           ? Image.asset(image, fit: BoxFit.cover, width: size, height: size)
           : Text(participant.initial, style: GamText.meta11.copyWith(fontSize: size * 0.42, color: GamColors.text800)),
     );

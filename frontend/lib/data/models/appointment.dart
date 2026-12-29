@@ -27,6 +27,7 @@ class Appointment {
     this.lateCount = 0,
     this.groupId,
     this.imageAsset,
+    this.coverImageUrl,
     this.createdAt,
     this.timeVoteSettings = const VoteSettings(),
     this.placeVoteSettings = const VoteSettings(),
@@ -71,6 +72,9 @@ class Appointment {
 
   /// 약속 썸네일 (앱 번들 이미지).
   final String? imageAsset;
+
+  /// 서버 대표 이미지(`coverImageUrl`). 서버에 올린 사진이라 [ServerImage]로 토큰을 붙여 읽는다. 없으면 null.
+  final String? coverImageUrl;
 
   /// 그룹 안 "최근 만든 순" 정렬에 쓴다.
   final DateTime? createdAt;
@@ -178,6 +182,7 @@ class Appointment {
     int? lateCount,
     String? groupId,
     String? imageAsset,
+    String? coverImageUrl,
     VoteSettings? timeVoteSettings,
     VoteSettings? placeVoteSettings,
     bool? timeVoteClosed,
@@ -208,6 +213,7 @@ class Appointment {
         lateCount: lateCount ?? this.lateCount,
         groupId: groupId ?? this.groupId,
         imageAsset: imageAsset ?? this.imageAsset,
+        coverImageUrl: coverImageUrl ?? this.coverImageUrl,
         createdAt: createdAt,
         timeVoteSettings: timeVoteSettings ?? this.timeVoteSettings,
         placeVoteSettings: placeVoteSettings ?? this.placeVoteSettings,

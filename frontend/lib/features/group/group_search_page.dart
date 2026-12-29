@@ -10,6 +10,7 @@ import '../../core/widgets/gam/gam_buttons.dart';
 import '../../core/widgets/gam/gam_icon.dart';
 import '../../core/widgets/gam/photo_card.dart';
 import '../../core/widgets/gam/pink_frame.dart';
+import '../../core/widgets/gam/server_image.dart';
 import '../../data/repositories/appointment_repository.dart';
 import 'group_page.dart';
 
@@ -92,7 +93,7 @@ class _GroupSearchPageState extends State<GroupSearchPage> {
                     for (final a in shown)
                       AppointmentGridItem(
                         name: a.name,
-                        image: a.imageAsset,
+                        image: CoverImage(a),
                         voting: a.isCoordinating,
                         onTap: () => context.push(AppRoutes.room(a.id)),
                       ),

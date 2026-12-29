@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../data/api/auth_controller.dart';
 import '../../features/appointment/appointment_page.dart';
 import '../../features/appointment/place_picker_page.dart';
-import '../../features/arrival/arrival_page.dart';
+import '../../features/arrival/arrival_story_page.dart';
 import '../../features/auth/login_page.dart';
 import '../../features/auth/signup_page.dart';
 import '../../features/confirmed/confirmed_page.dart';
@@ -16,6 +16,7 @@ import '../../features/home/home_page.dart';
 import '../../features/invite/group_invite_page.dart';
 import '../../features/invite/invite_page.dart';
 import '../../features/live_map/live_map_page.dart';
+import '../../features/location_setting/location_consent_page.dart';
 import '../../features/location_setting/location_setting_page.dart';
 import '../../features/penalty/penalty_page.dart';
 import '../../features/profile/profile_page.dart';
@@ -61,15 +62,15 @@ GoRouter createRouter({required AuthController auth, String initialLocation = Ap
             // 아래는 디자인이 나오기 전 화면들이라 예전 테마로 그린다.
             GoRoute(path: 'penalty', builder: (_, state) => _Legacy(PenaltyPage(appointmentId: state.pathParameters['id']!))),
             GoRoute(path: 'confirmed', builder: (_, state) => _Legacy(ConfirmedPage(appointmentId: state.pathParameters['id']!))),
+            // 당일 지도에 처음 들어갈 때는 위치 공유 동의(새 디자인), 메뉴·내정보에서 들어오면 범위 설정(예전 화면).
             GoRoute(
               path: 'location-setting',
-              builder: (_, state) => _Legacy(LocationSettingPage(
-                appointmentId: state.pathParameters['id']!,
-                thenLiveMap: state.uri.queryParameters['next'] == 'live',
-              )),
+              builder: (_, state) => state.uri.queryParameters['next'] == 'live'
+                  ? LocationConsentPage(appointmentId: state.pathParameters['id']!)
+                  : _Legacy(LocationSettingPage(appointmentId: state.pathParameters['id']!)),
             ),
             GoRoute(path: 'live', builder: (_, state) => _Legacy(LiveMapPage(appointmentId: state.pathParameters['id']!))),
-            GoRoute(path: 'arrival', builder: (_, state) => _Legacy(ArrivalPage(appointmentId: state.pathParameters['id']!))),
+            GoRoute(path: 'arrival', builder: (_, state) => ArrivalStoryPage(appointmentId: state.pathParameters['id']!)),
           ],
         ),
 

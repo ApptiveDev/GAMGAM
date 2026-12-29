@@ -279,6 +279,53 @@ void main() {
     await repo.recommendPlaces(category: '카페');
     expect(calls, isEmpty, reason: '서버에 없는 분류는 아직 목업 장소를 쓴다');
   });
+
+  test('약속 대표 이미지와 멤버 프로필 사진(내 사진 포함)을 읽는다 (#46)', () async {
+    final json = appointment()
+      ..['coverImageUrl'] = 'http://localhost:8080/api/v1/media/c1'
+      ..['members'] = [
+        {'userId': 'u-me', 'name': '예은', 'avatarUrl': 'http://localhost:8080/api/v1/media/me'},
+        {'userId': 'u-2', 'name': '도윤', 'avatarUrl': 'http://localhost:8080/api/v1/media/m2'},
+      ];
+    final (repo, _) = await load({
+      'GET /api/v1/rooms': [room],
+      'GET /api/v1/appointments': [json],
+    });
+    final a = repo.findById('a1')!;
+    expect(a.coverImageUrl, 'http://localhost:8080/api/v1/media/c1');
+    expect(a.imageAsset, isNull, reason: '서버 약속에는 목업 썸네일을 넣지 않는다');
+    expect({for (final p in a.participants) p.name: p.avatarUrl}, {
+      '예은': 'http://localhost:8080/api/v1/media/me',
+      '도윤': 'http://localhost:8080/api/v1/media/m2',
+    });
+  });
+
+  test('서버 사진은 지금 접속한 서버 주소로 토큰을 붙여 읽고, 다른 주소에는 토큰을 보내지 않는다 (#46)', () async {
+    final requests = <http.BaseRequest>[];
+    final client = ApiClient(
+      baseUrl: 'http://10.0.2.2:8080',
+      client: MockClient((request) async {
+        requests.add(request);
+        if (request.url.path == '/api/v1/auth/login') {
+          return _ok({
+            'accessToken': 'token',
+            'user': {'id': 'u-me', 'name': '예은'},
+          });
+        }
+        return http.Response.bytes([1, 2, 3], 200);
+      }),
+    );
+    await client.login('a@gamgam.dev', 'password1');
+    requests.clear();
+
+    expect(await client.imageBytes('http://localhost:8080/api/v1/media/m1'), [1, 2, 3]);
+    expect(requests.last.url.toString(), 'http://10.0.2.2:8080/api/v1/media/m1');
+    expect(requests.last.headers['Authorization'], 'Bearer token');
+
+    await client.imageBytes('https://example.com/a.png');
+    expect(requests.last.url.toString(), 'https://example.com/a.png');
+    expect(requests.last.headers.containsKey('Authorization'), isFalse);
+  });
 }
 
 http.Response _ok(Object? data) =>

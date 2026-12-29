@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/router/app_routes.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/date_text.dart';
 import '../../core/widgets/layout.dart';
@@ -10,17 +9,15 @@ import '../../data/models/appointment.dart';
 import '../../data/models/live_location.dart';
 import '../../data/repositories/appointment_repository.dart';
 import '../../data/repositories/live_location_repository.dart';
+import 'location_consent_page.dart';
 import 'widgets/share_level_card.dart';
 
-/// 06 · 위치 공유 설정 — 방마다 처음 한 번, 이후엔 내정보에서 바꾼다.
+/// 위치 공유 범위 설정 — 지도 메뉴·내정보에서 들어와 범위를 바꾸거나 끈다. 처음 지도에 들어갈 때는 [LocationConsentPage]를 보여준다.
 /// 겁주지 않고 차분하게. '언제 켜지는지'를 타임라인으로 보여준다.
 class LocationSettingPage extends StatefulWidget {
-  const LocationSettingPage({super.key, required this.appointmentId, this.thenLiveMap = false});
+  const LocationSettingPage({super.key, required this.appointmentId});
 
   final String appointmentId;
-
-  /// 당일 지도로 가는 길에 들렀으면 고른 뒤 지도로 넘어간다. 아니면 이전 화면으로 돌아간다.
-  final bool thenLiveMap;
 
   @override
   State<LocationSettingPage> createState() => _LocationSettingPageState();
@@ -80,13 +77,7 @@ class _LocationSettingPageState extends State<LocationSettingPage> {
   }
 
   /// '나중에 정하기'는 저장하지 않는다. 그동안은 권장값(기본)으로 보이고, 다음에 들어올 때 다시 묻는다.
-  void _next() {
-    if (widget.thenLiveMap) {
-      context.pushReplacement(AppRoutes.liveMap(widget.appointmentId));
-    } else {
-      context.pop();
-    }
-  }
+  void _next() => context.pop();
 }
 
 /// "약속 30분 전부터 30분 후까지만" 타임라인. 약속의 위치 공유 창을 따른다. 약속을 못 찾으면 서버 기본(전후 30분).

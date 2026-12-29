@@ -5,6 +5,7 @@ import 'package:gamgam/data/models/live_location.dart';
 import 'package:gamgam/data/models/poke_note.dart';
 import 'package:gamgam/data/repositories/mock_appointment_repository.dart';
 import 'package:gamgam/data/repositories/mock_live_location_repository.dart';
+import 'package:gamgam/features/arrival/arrival_story_page.dart';
 import 'package:gamgam/features/live_map/widgets/person_card.dart';
 import 'package:gamgam/features/poke/widgets/received_note.dart';
 
@@ -33,14 +34,12 @@ void main() {
     await tester.pumpWidget(GamgamApp(repository: repo, liveRepository: live, initialLocation: '/appointments/a-hongdae'));
     await tester.pumpAndSettle();
 
-    // 처음 들어가면 06 위치 공유 설정을 먼저 보여준다.
+    // 처음 들어가면 06 위치 공유 동의를 먼저 보여준다. 시작하면 전체(ALL)로 공유한다.
     await tester.tap(find.text('지도에서 보기'));
     await tester.pumpAndSettle();
-    expect(find.text('이 방에서 내 위치를\n어디까지 보여줄까요?'), findsOneWidget);
-    await tester.tap(find.text('친한 방'));
-    await tester.tap(find.text('이걸로 할게요'));
+    await tester.tap(find.text('위치 공유 시작하기'));
     await advance(tester);
-    expect(live.shareLevelOf('a-hongdae'), ShareLevel.close);
+    expect(live.shareLevelOf('a-hongdae'), ShareLevel.all);
 
     // 07 — 하단 도착 현황. 지도에 없는 사람(출발 전·공유 꺼짐)도 목록에 상태로 보인다.
     expect(find.text('약속까지'), findsOneWidget);
@@ -83,21 +82,74 @@ void main() {
     await advance(tester);
     expect(received, findsNothing);
 
-    // 1초 = 1분. 약 1분 뒤 모두 도착하면 09로 넘어간다.
+    // 1초 = 1분. 약 1분 뒤 모두 도착하면 09 스토리로 넘어간다.
     await advance(tester, seconds: 60);
     await tester.pumpAndSettle();
-    expect(find.text('다 모였어요!'), findsOneWidget);
-    expect(find.text('민준님 12분 늦음'), findsOneWidget);
-    expect(find.text('커피 사기'), findsOneWidget);
+    final a = repo.findById('a-hongdae')!;
+    final late = latecomersOf(live.session('a-hongdae')!);
+    expect(late, isNotEmpty);
+    expect(find.text('${a.name}의'), findsOneWidget);
+    expect(find.text('모임시간 종료'), findsOneWidget);
 
-    await tester.tap(find.text('정산 완료'));
+    // 오른쪽을 누르면 다음 장: 벌칙과 가장 늦은 사람.
+    final size = tester.getSize(find.byType(ArrivalStoryPage));
+    await tester.tapAt(Offset(size.width * 0.8, size.height / 2));
+    await tester.pumpAndSettle();
+    expect(find.text('커피 사기'), findsOneWidget);
+    final (latest, duration) = late.first;
+    final others = late.length - 1;
+    expect(find.text(others > 0 ? '${latest.participant.name} 외 $others명' : latest.participant.name), findsOneWidget);
+    expect(find.text(lateText(duration)), findsOneWidget);
+
+    // 왼쪽을 누르면 이전 장, 오른쪽 두 번이면 탑 5.
+    await tester.tapAt(Offset(size.width * 0.2, size.height / 2));
+    await tester.pumpAndSettle();
+    expect(find.text('모임시간 종료'), findsOneWidget);
+    await tester.tapAt(Offset(size.width * 0.8, size.height / 2));
+    await tester.tapAt(Offset(size.width * 0.8, size.height / 2));
+    await tester.pumpAndSettle();
+    expect(find.text('${a.name}의 탑 5'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+
+    // 약속장이 닫으면 정산 완료 후 홈으로 간다.
+    await tester.tap(find.byTooltip('닫기'));
+    await advance(tester);
     await tester.pumpAndSettle();
     final done = repo.findById('a-hongdae')!;
     expect(done.isCompleted, isTrue);
-    expect(done.lateCount, 1);
+    expect(done.lateCount, late.length);
+    expect(find.byType(ArrivalStoryPage), findsNothing);
   });
 
-  testWidgets('나중에 정하기를 누르면 저장하지 않고 지도로 가고, 다음에 다시 묻는다', (tester) async {
+  testWidgets('정산에 실패하면 스토리에 남아 안내하고, 다시 닫을 수 있다', (tester) async {
+    final repo = _FailingCompleteRepository();
+    final live = MockLiveLocationRepository(meId: repo.me.id, tick: _tick);
+    addTearDown(live.dispose);
+    await live.setShareLevel('a-hongdae', ShareLevel.all);
+    await tester.pumpWidget(GamgamApp(repository: repo, liveRepository: live, initialLocation: '/appointments/a-hongdae/live'));
+    await advance(tester, seconds: 61);
+    await tester.pumpAndSettle();
+    expect(find.text('모임시간 종료'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('닫기'));
+    await tester.pumpAndSettle();
+    expect(repo.attempts, 1);
+    expect(find.text('정산하지 못했어요. 잠시 후 다시 시도해 주세요'), findsOneWidget);
+    expect(find.byType(ArrivalStoryPage), findsOneWidget);
+
+    await tester.tap(find.byTooltip('닫기'));
+    await tester.pumpAndSettle();
+    expect(repo.attempts, 2);
+  });
+
+  test('지각 시간 문구는 실제 늦은 만큼 보여준다', () {
+    expect(lateText(const Duration(seconds: 17)), '17초나!! 지각함');
+    expect(lateText(const Duration(minutes: 3, seconds: 20)), '3분이나!! 지각함');
+    expect(lateText(const Duration(hours: 1, minutes: 5)), '1시간 5분이나!! 지각함');
+    expect(lateText(const Duration(hours: 2)), '2시간이나!! 지각함');
+  });
+
+  testWidgets('위치 공유 동의: 약속·그룹·종료 시각·멤버를 보여주고, 시작하지 않고 나가면 저장하지 않아 다음에 다시 묻는다', (tester) async {
     final repo = MockAppointmentRepository();
     final live = MockLiveLocationRepository(meId: repo.me.id, tick: _tick);
     addTearDown(live.dispose);
@@ -106,16 +158,26 @@ void main() {
 
     await tester.tap(find.text('지도에서 보기'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('나중에 정하기'));
-    await advance(tester);
-    expect(find.text('약속까지'), findsOneWidget);
+    final a = repo.findById('a-hongdae')!;
+    final end = a.sharingEndsAt!;
+    expect(find.text(a.name), findsOneWidget);
+    expect(find.text('${end.hour.toString().padLeft(2, '0')}:${end.minute.toString().padLeft(2, '0')}까지'), findsOneWidget);
+    expect(find.text('지금부터 약속장소에 도착할때까지 약속 방 멤버들에게 위치가 공유됩니다.'), findsOneWidget);
+    final group = repo.findGroup(a.groupId!)!;
+    expect(find.text(group.name), findsOneWidget);
+
+    await tester.tap(find.byTooltip('뒤로'));
+    await tester.pumpAndSettle();
+    expect(find.text('지도에서 보기'), findsOneWidget);
     expect(live.shareLevelOf('a-hongdae'), isNull);
 
-    await tester.tap(find.byTooltip('닫기'));
-    await advance(tester);
     await tester.tap(find.text('지도에서 보기'));
     await tester.pumpAndSettle();
-    expect(find.text('이 방에서 내 위치를\n어디까지 보여줄까요?'), findsOneWidget);
+    expect(find.text('위치 공유 시작하기'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(live.shareLevelOf('a-hongdae'), isNull);
   });
 
   /// 공유 범위를 고른 채로 당일 지도를 바로 연다. 시간은 흐르지 않게 멈춰 둔다.
@@ -209,4 +271,15 @@ void main() {
     expect(find.text('아직 위치 공유 전이에요'), findsOneWidget);
     expect(live.session('a-hiking'), isNull);
   });
+}
+
+/// 정산 완료를 서버가 늘 거절하는 저장소.
+class _FailingCompleteRepository extends MockAppointmentRepository {
+  var attempts = 0;
+
+  @override
+  Future<void> complete(String appointmentId, {required int lateCount}) async {
+    attempts++;
+    throw Exception('서버 오류');
+  }
 }

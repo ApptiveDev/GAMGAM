@@ -10,6 +10,7 @@ import '../../core/widgets/gam/gam_icon.dart';
 import '../../core/widgets/gam/load_status_bar.dart';
 import '../../core/widgets/gam/photo_card.dart';
 import '../../core/widgets/gam/pink_frame.dart';
+import '../../core/widgets/gam/server_image.dart';
 import '../../data/models/appointment.dart';
 import '../../data/repositories/appointment_repository.dart';
 import '../shell/main_shell.dart';
@@ -128,7 +129,7 @@ class _HomePageState extends State<HomePage> {
                         for (final a in _sorted(repo.myAppointments))
                           AppointmentGridItem(
                             name: a.name,
-                            image: a.imageAsset,
+                            image: CoverImage(a),
                             voting: a.isCoordinating,
                             onTap: () => context.push(AppRoutes.room(a.id)),
                           ),
