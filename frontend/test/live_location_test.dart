@@ -33,14 +33,12 @@ void main() {
     await tester.pumpWidget(GamgamApp(repository: repo, liveRepository: live, initialLocation: '/appointments/a-hongdae'));
     await tester.pumpAndSettle();
 
-    // 처음 들어가면 06 위치 공유 설정을 먼저 보여준다.
+    // 처음 들어가면 06 위치 공유 동의를 먼저 보여준다. 시작하면 전체(ALL)로 공유한다.
     await tester.tap(find.text('지도에서 보기'));
     await tester.pumpAndSettle();
-    expect(find.text('이 방에서 내 위치를\n어디까지 보여줄까요?'), findsOneWidget);
-    await tester.tap(find.text('친한 방'));
-    await tester.tap(find.text('이걸로 할게요'));
+    await tester.tap(find.text('위치 공유 시작하기'));
     await advance(tester);
-    expect(live.shareLevelOf('a-hongdae'), ShareLevel.close);
+    expect(live.shareLevelOf('a-hongdae'), ShareLevel.all);
 
     // 07 — 하단 도착 현황. 지도에 없는 사람(출발 전·공유 꺼짐)도 목록에 상태로 보인다.
     expect(find.text('약속까지'), findsOneWidget);
@@ -97,7 +95,7 @@ void main() {
     expect(done.lateCount, 1);
   });
 
-  testWidgets('나중에 정하기를 누르면 저장하지 않고 지도로 가고, 다음에 다시 묻는다', (tester) async {
+  testWidgets('위치 공유 동의: 약속·그룹·종료 시각·멤버를 보여주고, 시작하지 않고 나가면 저장하지 않아 다음에 다시 묻는다', (tester) async {
     final repo = MockAppointmentRepository();
     final live = MockLiveLocationRepository(meId: repo.me.id, tick: _tick);
     addTearDown(live.dispose);
@@ -106,16 +104,26 @@ void main() {
 
     await tester.tap(find.text('지도에서 보기'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('나중에 정하기'));
-    await advance(tester);
-    expect(find.text('약속까지'), findsOneWidget);
+    final a = repo.findById('a-hongdae')!;
+    final end = a.sharingEndsAt!;
+    expect(find.text(a.name), findsOneWidget);
+    expect(find.text('${end.hour.toString().padLeft(2, '0')}:${end.minute.toString().padLeft(2, '0')}까지'), findsOneWidget);
+    expect(find.text('지금부터 약속장소에 도착할때까지 약속 방 멤버들에게 위치가 공유됩니다.'), findsOneWidget);
+    final group = repo.findGroup(a.groupId!)!;
+    expect(find.text(group.name), findsOneWidget);
+
+    await tester.tap(find.byTooltip('뒤로'));
+    await tester.pumpAndSettle();
+    expect(find.text('지도에서 보기'), findsOneWidget);
     expect(live.shareLevelOf('a-hongdae'), isNull);
 
-    await tester.tap(find.byTooltip('닫기'));
-    await advance(tester);
     await tester.tap(find.text('지도에서 보기'));
     await tester.pumpAndSettle();
-    expect(find.text('이 방에서 내 위치를\n어디까지 보여줄까요?'), findsOneWidget);
+    expect(find.text('위치 공유 시작하기'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(live.shareLevelOf('a-hongdae'), isNull);
   });
 
   /// 공유 범위를 고른 채로 당일 지도를 바로 연다. 시간은 흐르지 않게 멈춰 둔다.

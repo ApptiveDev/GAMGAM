@@ -6,7 +6,10 @@ import 'poke_note.dart';
 enum ShareLevel {
   off('끔', '친구들에게는 "아직 출발 전"으로만 보여요'),
   basic('기본', '"집에 있음 · 도착까지 40분"까지 보여요. 집 주소는 안 보여요'),
-  close('친한 방', '지도에 우리 집 위치까지 보여요');
+  close('친한 방', '지도에 우리 집 위치까지 보여요'),
+
+  /// 위치 공유 동의 화면에서 "위치 공유 시작하기"를 누르면 이 값이다. 서버에는 `ALL`로 보낸다.
+  all('전체', '약속장소에 도착할 때까지 약속 방 멤버들에게 위치가 보여요');
 
   const ShareLevel(this.title, this.description);
 
@@ -80,9 +83,11 @@ class LiveParticipant {
     return LiveStatus.moving;
   }
 
-  /// 집 위치는 '친한 방'일 때만 보인다. 도착한 사람은 목적지 핀과 겹치므로 뺀다.
+  /// 집 위치는 '친한 방'·'전체'일 때만 보인다. 도착한 사람은 목적지 핀과 겹치므로 뺀다.
   bool get visibleOnMap =>
-      position != null && (status == LiveStatus.moving || (status == LiveStatus.notDeparted && shareLevel == ShareLevel.close));
+      position != null &&
+      (status == LiveStatus.moving ||
+          (status == LiveStatus.notDeparted && (shareLevel == ShareLevel.close || shareLevel == ShareLevel.all)));
 
   /// 위치만 바꾼다. 서버가 좌표를 숨기면 null로 지워야 하는데 [copyWith]로는 null을 넣을 수 없어서 따로 둔다.
   LiveParticipant withPosition(GeoPoint? position) => LiveParticipant(
