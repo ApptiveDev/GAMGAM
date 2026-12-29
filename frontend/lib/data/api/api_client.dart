@@ -71,6 +71,24 @@ class ApiClient {
   Future<dynamic> patch(String path, [Object? body]) => _send('PATCH', path, body);
   Future<dynamic> delete(String path) => _send('DELETE', path);
 
+  /// 서버에 올린 사진(`GET /media/{id}`)을 읽는다. 사진은 방 멤버만 볼 수 있어 토큰이 필요하다.
+  /// 서버가 주는 주소는 서버 쪽 기본 주소(localhost 등)라서 `/api/v1/media/` 뒤 id만 떼어 지금 [baseUrl]로 부른다.
+  /// 우리 서버가 아닌 주소에는 토큰을 보내지 않는다.
+  Future<Uint8List> imageBytes(String url) async {
+    final media = url.indexOf('/api/v1/media/');
+    if (media < 0) {
+      final response = await _client.get(Uri.parse(url));
+      if (response.statusCode != 200) throw ApiException(response.statusCode, null, null);
+      return response.bodyBytes;
+    }
+    await ensureLoggedIn();
+    final request = http.Request('GET', Uri.parse('$baseUrl${url.substring(media)}'));
+    if (_token != null) request.headers['Authorization'] = 'Bearer $_token';
+    final response = await http.Response.fromStream(await _client.send(request));
+    if (response.statusCode != 200) throw ApiException(response.statusCode, null, null);
+    return response.bodyBytes;
+  }
+
   Future<ApiUser> login(String email, String password) async {
     final data = await _request('POST', '/api/v1/auth/login', {'email': email, 'password': password});
     final json = data as Map<String, dynamic>;

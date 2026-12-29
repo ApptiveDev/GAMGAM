@@ -7,6 +7,7 @@ import '../../core/theme/gam_colors.dart';
 import '../../core/theme/gam_text.dart';
 import '../../core/widgets/gam/folder_thumbnail.dart';
 import '../../core/widgets/gam/gam_buttons.dart';
+import '../../core/widgets/gam/server_image.dart';
 import '../../data/repositories/appointment_repository.dart';
 
 /// 하단 탭: 홈 / 그룹 / 내정보. 바는 화면 위에 떠 있고 오른쪽 "+"는 탭마다 하는 일이 다르다.
@@ -75,7 +76,7 @@ Future<void> pickGroupThenCreate(BuildContext context) async {
               separatorBuilder: (_, __) => const SizedBox(width: 12),
               itemBuilder: (_, i) {
                 final g = groups[i];
-                final images = sheet.read<AppointmentRepository>().appointmentsIn(g.id).map((a) => a.imageAsset).whereType<String>().toList();
+                final images = [for (final a in sheet.read<AppointmentRepository>().appointmentsIn(g.id)) CoverImage(a)];
                 return GestureDetector(
                   onTap: () => Navigator.of(sheet).pop(g.id),
                   child: Column(children: [

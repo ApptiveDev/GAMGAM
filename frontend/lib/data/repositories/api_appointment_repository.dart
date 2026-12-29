@@ -148,7 +148,8 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
       if (data == null || group == null) continue;
       final others = [
         for (final m in data.cast<Map<String, dynamic>>())
-          if (_localId(m['id'] as String) != me.id) Participant(id: m['id'] as String, name: m['name'] as String),
+          if (_localId(m['id'] as String) != me.id)
+            Participant(id: m['id'] as String, name: m['name'] as String, avatarUrl: m['avatarUrl'] as String?),
       ];
       // 내 방이므로 나는 늘 넣는다. 빠지면 내 그룹 목록에서 사라진다.
       groups.add(group.copyWith(members: [me, ...others]));
@@ -625,8 +626,12 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
     final members = (json['members'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
     final others = [
       for (final m in members)
-        if (_localId(m['userId'] as String) != me.id) Participant(id: m['userId'] as String, name: m['name'] as String),
+        if (_localId(m['userId'] as String) != me.id)
+          Participant(id: m['userId'] as String, name: m['name'] as String, avatarUrl: m['avatarUrl'] as String?),
     ];
+    // 내 프로필 사진도 members에 있다.
+    final mine = members.where((m) => _localId(m['userId'] as String) == me.id).firstOrNull;
+    final myAvatar = mine?['avatarUrl'] as String?;
     // 참여자는 서버 members(약속장·투표한 사람·상관없이 참여한 사람)뿐이다. 방 멤버라도 참여 전이면 나를 넣지 않는다.
     // members가 아예 없는 예전 응답만 나를 참여자로 본다.
     final joined = !json.containsKey('members') || members.any((m) => _localId(m['userId'] as String) == me.id);
@@ -638,7 +643,7 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
       template: _template(json['template'] as String),
       hostId: hostId == null ? me.id : _localId(hostId),
       inviteCode: json['inviteCode'] as String? ?? json['id'] as String,
-      participants: [if (joined) me, ...others],
+      participants: [if (joined) myAvatar == null ? me : Participant(id: me.id, name: me.name, avatarUrl: myAvatar), ...others],
       status: _status(json['status'] as String),
       // 후보 id는 서버가 준 candidateId를 그대로 쓴다. 수정·삭제·확정 API가 이 id를 받는다.
       timeOptions: [
@@ -662,6 +667,7 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
       penalty: penalty?['description'] as String?,
       lateThresholdMinutes: _thresholdMinutes(penalty?['lateThresholdMin']),
       groupId: json['roomId'] as String?,
+      coverImageUrl: json['coverImageUrl'] as String?,
       createdAt: _instant(json['createdAt']),
       sharingMinutesBefore: (json['locationSharing'] as Map<String, dynamic>?)?['startMinutesBefore'] as int? ?? 30,
       sharingMinutesAfter: (json['locationSharing'] as Map<String, dynamic>?)?['maxMinutesAfter'] as int? ?? 30,

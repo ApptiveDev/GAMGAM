@@ -10,8 +10,8 @@ import '../../theme/gam_colors.dart';
 class FolderThumbnail extends StatelessWidget {
   const FolderThumbnail({super.key, required this.images, this.width = _baseWidth});
 
-  /// 앞에서부터 가운데·오른쪽·왼쪽 순서로 꽂힌다.
-  final List<String> images;
+  /// 약속 사진([CoverImage]). 앞에서부터 가운데·오른쪽·왼쪽 순서로 꽂힌다.
+  final List<Widget> images;
   final double width;
 
   static const _baseWidth = 209.849;
@@ -79,7 +79,7 @@ class FolderThumbnail extends StatelessWidget {
 class _MiniCard extends StatelessWidget {
   const _MiniCard({required this.image, required this.scale});
 
-  final String image;
+  final Widget image;
   final double scale;
 
   @override
@@ -94,7 +94,7 @@ class _MiniCard extends StatelessWidget {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(4 * scale),
-          child: Image.asset(image, fit: BoxFit.cover, width: double.infinity, height: double.infinity),
+          child: SizedBox.expand(child: image),
         ),
       );
 }

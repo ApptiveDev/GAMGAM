@@ -14,6 +14,7 @@ import '../../core/widgets/gam/gam_icon.dart';
 import '../../core/widgets/gam/member_avatars.dart';
 import '../../core/widgets/gam/photo_card.dart';
 import '../../core/widgets/gam/pink_frame.dart';
+import '../../core/widgets/gam/server_image.dart';
 import '../../data/mock/mock_data.dart';
 import '../../data/models/appointment.dart';
 import '../../data/models/place.dart';
@@ -505,7 +506,7 @@ class _Header extends StatelessWidget {
     };
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        PhotoCard(image: a.imageAsset, width: 122, height: 133.349),
+        PhotoCard(image: CoverImage(a), width: 122, height: 133.349),
         const SizedBox(width: 17),
         Expanded(
           child: Padding(

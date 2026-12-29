@@ -12,6 +12,7 @@ import '../../core/widgets/gam/gam_icon.dart';
 import '../../core/widgets/gam/member_avatars.dart';
 import '../../core/widgets/gam/photo_card.dart';
 import '../../core/widgets/gam/pink_frame.dart';
+import '../../core/widgets/gam/server_image.dart';
 import '../../data/models/appointment.dart';
 import '../../data/models/group.dart';
 import '../../data/repositories/appointment_repository.dart';
@@ -51,7 +52,7 @@ class _GroupPageState extends State<GroupPage> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 11, 20, 140),
               children: [
-                Center(child: FolderThumbnail(images: all.map((a) => a.imageAsset).whereType<String>().toList())),
+                Center(child: FolderThumbnail(images: [for (final a in all) CoverImage(a)])),
                 const SizedBox(height: 24),
                 GroupHeader(group: group),
                 const SizedBox(height: 16),
@@ -67,7 +68,7 @@ class _GroupPageState extends State<GroupPage> {
                   for (final a in applyFilter(all, _filter, _sort))
                     AppointmentGridItem(
                       name: a.name,
-                      image: a.imageAsset,
+                      image: CoverImage(a),
                       voting: a.isCoordinating,
                       onTap: () => context.push(AppRoutes.room(a.id)),
                     ),

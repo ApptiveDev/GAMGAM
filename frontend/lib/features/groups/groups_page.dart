@@ -9,6 +9,7 @@ import '../../core/widgets/gam/folder_thumbnail.dart';
 import '../../core/widgets/gam/gam_icon.dart';
 import '../../core/widgets/gam/pink_frame.dart';
 import '../../core/widgets/gam/load_status_bar.dart';
+import '../../core/widgets/gam/server_image.dart';
 import '../../data/models/group.dart';
 import '../../data/repositories/appointment_repository.dart';
 
@@ -161,7 +162,7 @@ class _GroupTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final appointments = context.watch<AppointmentRepository>().appointmentsIn(group.id);
-    final images = appointments.map((a) => a.imageAsset).whereType<String>().toList();
+    final images = [for (final a in appointments) CoverImage(a)];
     return GestureDetector(
       onTap: () => context.push(AppRoutes.group(group.id)),
       behavior: HitTestBehavior.opaque,

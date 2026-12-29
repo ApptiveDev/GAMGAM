@@ -9,7 +9,8 @@ import 'gam_icon.dart';
 class PhotoCard extends StatelessWidget {
   const PhotoCard({super.key, required this.image, this.width = 86, this.height = 116});
 
-  final String? image;
+  /// 약속 사진([CoverImage]). 없으면 회색 칸.
+  final Widget? image;
   final double width;
   final double height;
 
@@ -34,9 +35,7 @@ class PhotoCard extends StatelessWidget {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(5 * scale),
           child: SizedBox.expand(
-            child: image == null
-                ? const ColoredBox(color: GamColors.placeholder)
-                : Image.asset(image!, fit: BoxFit.cover),
+            child: image ?? const ColoredBox(color: GamColors.placeholder),
           ),
         ),
       ),
@@ -49,7 +48,7 @@ class AppointmentGridItem extends StatelessWidget {
   const AppointmentGridItem({super.key, required this.name, required this.image, required this.onTap, this.voting = false});
 
   final String name;
-  final String? image;
+  final Widget? image;
   final bool voting;
   final VoidCallback onTap;
 
