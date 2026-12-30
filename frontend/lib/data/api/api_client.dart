@@ -155,7 +155,22 @@ class ApiClient {
         avatarUrl: json['avatarUrl'] as String?,
       );
 
+  /// 바꾸는 요청(GET이 아닌 것)을 보낼 때와 끝날 때마다 늘어난다.
+  /// 조회하는 사이 이 값이 달라졌으면 그 조회 결과는 바꾸기 전 것일 수 있다.
+  int get writeCount => _writeCount;
+  var _writeCount = 0;
+
   Future<dynamic> _send(String method, String path, [Object? body]) async {
+    if (method == 'GET') return _sendOnce(method, path);
+    _writeCount++;
+    try {
+      return await _sendOnce(method, path, body);
+    } finally {
+      _writeCount++;
+    }
+  }
+
+  Future<dynamic> _sendOnce(String method, String path, [Object? body]) async {
     await ensureLoggedIn();
     try {
       return await _request(method, path, body);

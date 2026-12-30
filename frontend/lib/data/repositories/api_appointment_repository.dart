@@ -99,11 +99,24 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
   @override
   Future<void> refreshAppointment(String appointmentId) async {
     try {
-      final json = await client.get('/api/v1/appointments/$appointmentId') as Map<String, dynamic>;
-      _merge([_fromJson(json)]);
+      final json = await _readLatest('/api/v1/appointments/$appointmentId');
+      if (json != null) _merge([_fromJson(json)]);
     } catch (_) {
       // 없는 약속이거나 내 방이 아니면 화면이 "찾을 수 없어요"를 보여준다.
     }
+  }
+
+  /// 조회하는 사이 내가 투표하거나 참여했으면 옛 결과가 새 화면을 덮지 않게 버리고 다시 읽는다.
+  /// 계정이 바뀌었거나 계속 겹치면 null. 응답이 없으면 10초 뒤 포기한다.
+  Future<Map<String, dynamic>?> _readLatest(String path) async {
+    final generation = _generation;
+    for (var i = 0; i < 3; i++) {
+      final writes = client.writeCount;
+      final json = await client.get(path).timeout(const Duration(seconds: 10)) as Map<String, dynamic>;
+      if (generation != _generation) return null;
+      if (writes == client.writeCount) return json;
+    }
+    return null;
   }
 
   /// 상관없이 참여하기(`PUT …/votes/regardless`). 응답이 투표 현황 전체라 그대로 반영한다.
@@ -262,7 +275,8 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
   Future<void> refreshVotes(String appointmentId) async {
     if (!isServerAppointment(appointmentId)) return;
     try {
-      _applyVotes(appointmentId, await client.get('/api/v1/appointments/$appointmentId/votes') as Map<String, dynamic>);
+      final json = await _readLatest('/api/v1/appointments/$appointmentId/votes');
+      if (json != null) _applyVotes(appointmentId, json);
     } catch (_) {
       // 받아오지 못하면 목록에서 읽어 둔 값을 그대로 보여준다.
     }
