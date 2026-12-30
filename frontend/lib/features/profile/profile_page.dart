@@ -1,15 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/config/app_links.dart';
 import '../../core/router/app_routes.dart';
-import '../../core/theme/app_colors.dart';
-import '../../core/widgets/avatar.dart';
+import '../../core/theme/gam_colors.dart';
+import '../../core/theme/gam_text.dart';
+import '../../core/widgets/gam/gam_icon.dart';
+import '../../core/widgets/gam/pink_frame.dart';
+import '../../core/widgets/gam/server_image.dart';
 import '../../data/api/auth_controller.dart';
+import '../../data/models/participant.dart';
 import '../../data/repositories/appointment_repository.dart';
 import '../../data/repositories/live_location_repository.dart';
 
-/// 내정보 탭. 내 이름(서버 `GET/PATCH /auth/me`)·로그아웃·방별 위치 공유 설정.
+/// 내정보 탭. Figma "마이페이지".
+/// 프로필(서버 `GET/PATCH /auth/me`), 의견보내기(구글폼), 약관. 디자인에 없는 방별 위치 공유·로그아웃은 ⋮ 메뉴에 둔다.
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
 
@@ -18,67 +25,278 @@ class ProfilePage extends StatefulWidget {
 }
 
 class _ProfilePageState extends State<ProfilePage> {
+  final _scroll = ScrollController();
+
+  /// Figma는 상단 바 42를 비운 화면 기준이다. 기기 상단 바가 더 높으면 그만큼 내린다. (메인화면과 같음)
+  static const _figmaStatusBar = 42.0;
+
   @override
   void initState() {
     super.initState();
-    // 다른 기기에서 바꾼 이름도 보이게 열 때마다 서버에서 다시 읽는다.
+    // 다른 기기에서 바꾼 이름도 보이게 열 때 서버에서 다시 읽는다.
     context.read<AuthController>().refreshMe().catchError((_) {});
   }
 
-  /// 디자인 없음: 이름 옆 "바꾸기"를 누르면 입력 창을 띄운다. 서버 규칙대로 2~30자.
-  Future<void> _rename(String current) async {
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _toast(String text) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text)));
+
+  void _notReady(String name) => _toast('$name 준비 중이에요');
+
+  /// 구글폼을 새 창(앱에서는 브라우저)으로 연다.
+  Future<void> _openForm(String name, String url) async {
+    if (url.isEmpty) return _notReady(name);
+    var opened = false;
+    try {
+      opened = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {
+      // 아래에서 안내한다.
+    }
+    if (!opened && mounted) _toast('페이지를 열지 못했어요. 잠시 후 다시 시도해 주세요');
+  }
+
+  /// 지금은 이름만 고친다. 서버 규칙대로 2~30자.
+  Future<void> _editProfile(String current) async {
     final name = await showDialog<String>(context: context, builder: (_) => _NameDialog(current: current));
     if (name == null || name == current || !mounted) return;
     try {
       await context.read<AuthController>().rename(name);
     } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('이름을 바꾸지 못했어요. 2~30자로 다시 시도해 주세요')));
+      if (mounted) _toast('이름을 바꾸지 못했어요. 2~30자로 다시 시도해 주세요');
     }
+  }
+
+  Future<void> _openLocationSharing() async {
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      // 탭 안에 띄우면 떠 있는 하단 바가 시트를 가린다.
+      useRootNavigator: true,
+      isScrollControlled: true,
+      builder: (_) => const _LocationSharingSheet(),
+    );
+    if (id != null && mounted) context.push(AppRoutes.locationSetting(id));
   }
 
   @override
   Widget build(BuildContext context) {
-    context.watch<AuthController>(); // 이름이 바뀌면 다시 그린다.
-    final repo = context.watch<AppointmentRepository>();
-    final live = context.watch<LiveLocationRepository>();
-    final me = repo.me;
-    final upcoming = repo.myAppointments.where((a) => a.isConfirmed).toList();
+    final auth = context.watch<AuthController>(); // 이름이 바뀌면 다시 그린다.
+    final me = context.watch<AppointmentRepository>().me;
+    final top = 45 + (MediaQuery.paddingOf(context).top - _figmaStatusBar).clamp(0.0, double.infinity);
 
-    return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(22, 16, 22, 24),
-          children: [
-            const Text('내정보', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600, color: AppColors.textTitle)),
-            const SizedBox(height: 24),
-            Row(children: [
-              Avatar(me, size: 56),
-              const SizedBox(width: 14),
-              Expanded(child: Text(me.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600))),
-              TextButton(onPressed: () => _rename(me.name), child: const Text('바꾸기')),
-            ]),
-            const SizedBox(height: 12),
-            // 디자인 없음: 로그아웃하면 앞 계정의 약속·지도 데이터를 지우고 로그인 화면으로 간다.
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton(onPressed: () => context.read<AuthController>().logout(), child: const Text('로그아웃')),
+    return PinkFrame(
+      // Figma: 256부터 572 높이 판의 14.9%~46.8%에서 회보라색으로 바뀐다.
+      fadeStart: 0.337,
+      fadeEnd: 0.517,
+      scrollWith: _scroll,
+      child: SingleChildScrollView(
+        controller: _scroll,
+        // 아래 150은 떠 있는 하단 바 자리.
+        padding: EdgeInsets.fromLTRB(20, top, 20, 150),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _TopRow(onLocationSharing: _openLocationSharing, onLogout: () => context.read<AuthController>().logout()),
+          const SizedBox(height: 31),
+          _ProfileHead(me: me, email: auth.user?.email),
+          const SizedBox(height: 42),
+          Row(children: [
+            Expanded(
+              child: _HeadButton(
+                '프로필 수정',
+                fill: GamColors.blueChip,
+                border: GamColors.blueChipBorder,
+                textColor: Colors.white,
+                onTap: () => _editProfile(me.name),
+              ),
             ),
-            const SizedBox(height: 20),
-            const Text('방별 위치 공유', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textSub)),
-            const SizedBox(height: 4),
-            const Text('약속 시간 앞뒤로 정해진 시간(기본 30분 전 ~ 30분 후)에만 켜져요.', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
-            const SizedBox(height: 6),
-            if (upcoming.isEmpty) const Text('확정된 약속이 없어요.', style: TextStyle(color: AppColors.textMuted)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _HeadButton('공유하기', fill: Colors.white, textColor: const Color(0xFF2C2E30), onTap: () => _notReady('공유하기는')),
+            ),
+          ]),
+          const SizedBox(height: 33),
+          _MenuSection(title: '의견보내기', items: [
+            ('오류신고', () => _openForm('오류신고는', AppLinks.errorReport)),
+            ('기능 피드백', () => _openForm('기능 피드백은', AppLinks.feedback)),
+          ]),
+          const SizedBox(height: 25),
+          _MenuSection(title: '정보', items: [
+            for (final name in ['서비스 이용약관', '개인정보 처리방침', '위치 기반 서비스 이용약관']) (name, () => _notReady('$name은')),
+          ]),
+        ]),
+      ),
+    );
+  }
+}
+
+/// 로고 · ⋮ 메뉴.
+class _TopRow extends StatelessWidget {
+  const _TopRow({required this.onLocationSharing, required this.onLogout});
+
+  final VoidCallback onLocationSharing;
+  final VoidCallback onLogout;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: 40,
+        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          const SizedBox(width: 40, height: 40, child: Center(child: GamIcon('logo_gamgam', size: 32))),
+          PopupMenuButton<VoidCallback>(
+            tooltip: '더보기',
+            padding: EdgeInsets.zero,
+            position: PopupMenuPosition.under,
+            color: Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            onSelected: (action) => action(),
+            itemBuilder: (_) => [
+              PopupMenuItem(value: onLocationSharing, child: Text('방별 위치 공유', style: GamText.body14)),
+              PopupMenuItem(value: onLogout, child: Text('로그아웃', style: GamText.body14)),
+            ],
+            // 아이콘은 Figma 위치(오른쪽 끝)에 두고 누르는 자리만 40으로 넓힌다.
+            child: const SizedBox(width: 40, height: 40, child: Align(alignment: Alignment.centerRight, child: GamIcon('ic_more_vertical', size: 22))),
+          ),
+        ]),
+      );
+}
+
+/// 프로필 사진 · 이름 · 이메일. Figma의 "@아이디"는 서버에 아이디가 없어 로그인 이메일을 보여준다.
+class _ProfileHead extends StatelessWidget {
+  const _ProfileHead({required this.me, this.email});
+
+  final Participant me;
+  final String? email;
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        Container(
+          width: 81,
+          height: 81,
+          clipBehavior: Clip.antiAlias,
+          decoration: const BoxDecoration(shape: BoxShape.circle, color: GamColors.surface),
+          foregroundDecoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: GamColors.text800)),
+          child: ProfileImage(me),
+        ),
+        const SizedBox(height: 22),
+        Text(me.name, textAlign: TextAlign.center, style: GamText.title20.copyWith(letterSpacing: -0.85)),
+        if (email != null) ...[
+          const SizedBox(height: 10),
+          Text(
+            email!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GamText.body14.copyWith(fontWeight: FontWeight.w400, color: const Color(0xFFBCDBEF)),
+          ),
+        ],
+      ]);
+}
+
+/// 마우스를 올리거나 누르는 동안 살짝 어두워지는 색.
+const _hover = Color(0x0D212121);
+const _pressed = Color(0x1A212121);
+
+/// 프로필 아래 알약 버튼 둘 (높이 44).
+class _HeadButton extends StatelessWidget {
+  const _HeadButton(this.label, {required this.fill, required this.textColor, required this.onTap, this.border});
+
+  final String label;
+  final Color fill;
+  final Color? border;
+  final Color textColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final border = this.border;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(40),
+        boxShadow: border == null ? const [BoxShadow(color: Color(0x14000000), blurRadius: 2)] : null,
+      ),
+      child: Material(
+        color: fill,
+        shape: StadiumBorder(side: border == null ? BorderSide.none : BorderSide(color: border, width: 1.4)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          hoverColor: _hover,
+          highlightColor: _pressed,
+          child: SizedBox(height: 44, child: Center(child: Text(label, style: GamText.body14.copyWith(color: textColor)))),
+        ),
+      ),
+    );
+  }
+}
+
+/// 제목 + 회색 카드 안의 줄 목록.
+class _MenuSection extends StatelessWidget {
+  const _MenuSection({required this.title, required this.items});
+
+  final String title;
+  final List<(String, VoidCallback)> items;
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text(title, style: GamText.section16)),
+        const SizedBox(height: 16),
+        Material(
+          color: const Color(0x82D0D2DC),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: const BorderSide(color: GamColors.cardBorder)),
+          clipBehavior: Clip.antiAlias,
+          child: Column(children: [
+            for (final (i, (label, onTap)) in items.indexed) ...[
+              if (i > 0) const Divider(height: 1, thickness: 1, indent: 15, endIndent: 15, color: Color(0xFFCCCED9)),
+              InkWell(
+                onTap: onTap,
+                hoverColor: _hover,
+                highlightColor: _pressed,
+                child: Padding(
+                  // Figma: 카드 위아래 16, 줄 사이 14.
+                  padding: EdgeInsets.fromLTRB(16, i == 0 ? 17 : 14, 16, i == items.length - 1 ? 17 : 14),
+                  child: Row(children: [
+                    Expanded(child: Text(label, style: GamText.body14)),
+                    const GamIcon('ic_chevron_right_17', size: 16.902),
+                  ]),
+                ),
+              ),
+            ],
+          ]),
+        ),
+      ]);
+}
+
+/// 디자인 없음: 확정된 약속마다 위치 공유 범위를 보여주고, 누르면 그 약속의 설정 화면으로 간다.
+class _LocationSharingSheet extends StatelessWidget {
+  const _LocationSharingSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    final upcoming = context.watch<AppointmentRepository>().myAppointments.where((a) => a.isConfirmed).toList();
+    final live = context.watch<LiveLocationRepository>();
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 28, 20, 20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            Text('방별 위치 공유', style: GamText.section16.copyWith(fontSize: 18)),
+            const SizedBox(height: 10),
+            Text('약속 시간 앞뒤로 정해진 시간(기본 30분 전 ~ 30분 후)에만 켜져요.', style: GamText.regular12.copyWith(height: 1.4)),
+            const SizedBox(height: 12),
+            if (upcoming.isEmpty)
+              Padding(padding: const EdgeInsets.symmetric(vertical: 16), child: Text('확정된 약속이 없어요.', style: GamText.body14)),
             for (final a in upcoming)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(a.name),
-                subtitle: Text(live.shareLevelOf(a.id)?.title ?? '아직 안 정함 · 기본으로 보여요'),
-                trailing: const Icon(Icons.chevron_right, color: AppColors.textMuted),
-                onTap: () => context.push(AppRoutes.locationSetting(a.id)),
+                title: Text(a.name, style: GamText.name15),
+                subtitle: Text(live.shareLevelOf(a.id)?.title ?? '아직 안 정함 · 기본으로 보여요', style: GamText.regular12.copyWith(height: 1.6)),
+                trailing: const GamIcon('ic_chevron_right_17', size: 16.902),
+                onTap: () => Navigator.of(context).pop(a.id),
               ),
-          ],
+          ]),
         ),
       ),
     );
@@ -107,8 +325,16 @@ class _NameDialogState extends State<_NameDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: const Text('이름 바꾸기'),
-        content: TextField(controller: _name, autofocus: true, maxLength: 30, decoration: const InputDecoration(hintText: '2~30자')),
+        backgroundColor: GamColors.surface,
+        title: Text('이름 바꾸기', style: GamText.section16.copyWith(fontSize: 18)),
+        content: TextField(
+          controller: _name,
+          autofocus: true,
+          maxLength: 30,
+          // 테마 커서가 흰색이라 밝은 창에서는 안 보인다.
+          cursorColor: GamColors.text900,
+          decoration: const InputDecoration(hintText: '2~30자'),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('취소')),
           TextButton(onPressed: _valid ? () => Navigator.of(context).pop(_name.text.trim()) : null, child: const Text('저장')),

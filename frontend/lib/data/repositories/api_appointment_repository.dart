@@ -22,7 +22,7 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
   /// 로그인한 계정. 화면은 [me]의 id로 나를 찾으므로 id는 고정하고 이름만 계정 이름을 쓴다.
   /// 서버 응답의 내 user id는 [_localId]가 이 id로 바꾼다.
   @override
-  Participant get me => Participant(id: MockData.me.id, name: client.user?.name ?? '나');
+  Participant get me => Participant(id: MockData.me.id, name: client.user?.name ?? '나', avatarUrl: client.user?.avatarUrl);
 
   var _loadStatus = LoadStatus.ready;
 

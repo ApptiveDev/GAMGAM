@@ -38,7 +38,7 @@ GoRouter createRouter({required AuthController auth, String initialLocation = Ap
           branches: [
             StatefulShellBranch(routes: [GoRoute(path: AppRoutes.home, builder: (context, state) => const HomePage())]),
             StatefulShellBranch(routes: [GoRoute(path: AppRoutes.groups, builder: (context, state) => const GroupsPage())]),
-            StatefulShellBranch(routes: [GoRoute(path: AppRoutes.profile, builder: (context, state) => const _Legacy(ProfilePage()))]),
+            StatefulShellBranch(routes: [GoRoute(path: AppRoutes.profile, builder: (context, state) => const ProfilePage())]),
           ],
         ),
 

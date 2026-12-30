@@ -48,7 +48,7 @@ class _LocationSettingPageState extends State<LocationSettingPage> {
             const SizedBox(height: 11),
             _SharingWindow(appointment: context.watch<AppointmentRepository>().findById(widget.appointmentId)),
             const SizedBox(height: 14),
-            const Text('내정보 › 방별 위치 공유에서 언제든 바꿀 수 있어요.', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+            const Text('내정보 › ⋮ › 방별 위치 공유에서 언제든 바꿀 수 있어요.', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
           ],
         ),
         bottomNavigationBar: BottomCta(children: [

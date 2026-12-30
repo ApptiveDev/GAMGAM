@@ -38,9 +38,8 @@ class MainShell extends StatelessWidget {
                   shell.goBranch(i, initialLocation: i == index);
                 },
                 onAdd: switch (index) {
-                  0 => () => pickGroupThenCreate(context),
                   1 => () => context.push(AppRoutes.createGroup),
-                  _ => null,
+                  _ => () => pickGroupThenCreate(context),
                 },
                 addTooltip: index == 1 ? '그룹 만들기' : '약속 만들기',
               ),
