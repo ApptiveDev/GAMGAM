@@ -157,6 +157,54 @@ class FigmaApiFlowTests {
         call(delete(path("/members/"+otherId)),owner,null,200);
         call(get(path("/attendance")),other,null,403);
     }
+    @Test void pokePreservesCardTextAndStickerOrderThroughInboxAndRead() throws Exception {
+        confirmNow();
+        String body = """
+                {"card":"HEART","text":"도착하면\\n연락 줘!","stickers":[
+                    {"type":"RIBBON","dx":0.3,"dy":0.6,"scale":1.2,"rotation":0.5},
+                    {"type":"HEART_ON_FIRE","dx":0.0,"dy":1.0,"scale":0.3,"rotation":-7.2}
+                ]}
+                """;
+        String target = path("/members/" + otherId + "/poke");
+        var sent = data(call(post(target), owner, body, 200));
+        call(post(target), owner, null, 429);
+        var received = data(call(get("/api/v1/notifications"), other, null, 200)).get(0);
+        var read = data(call(put("/api/v1/notifications/" + sent.path("id").asText() + "/read"), other, null, 200));
+        var expected = json.readTree(body);
+        for (var response : List.of(sent, received, read)) {
+            assertThat(response.path("id")).isEqualTo(sent.path("id"));
+            assertThat(response.path("card")).isEqualTo(expected.path("card"));
+            assertThat(response.path("text")).isEqualTo(expected.path("text"));
+            assertThat(response.path("stickers")).isEqualTo(expected.path("stickers"));
+        }
+        assertThat(read.path("readAt").isTextual()).isTrue();
+    }
+
+    @Test void pokeAcceptsTextOrStickersAndRejectsInvalidContentBeforeSaving() throws Exception {
+        confirmNow();
+        String target = path("/members/" + otherId + "/poke");
+        String stickerOnly = """
+                {"card":"FLOWER","stickers":[{"type":"CLOVER","dx":0.5,"dy":0.7,"scale":2.0,"rotation":0.0}]}
+                """;
+        for (String invalid : List.of(
+                "{\"card\":\"GRID\",\"text\":\"  \",\"stickers\":[]}",
+                "{\"text\":\"Hi\"}",
+                "{\"card\":\"GRID\",\"stickers\":[null]}",
+                stickerOnly.replace("FLOWER", "UNKNOWN"),
+                stickerOnly.replace("CLOVER", "UNKNOWN"),
+                stickerOnly.replace("0.5", "-0.1"),
+                stickerOnly.replace("0.7", "1.1"),
+                stickerOnly.replace("2.0", "2.1"),
+                stickerOnly.replace("0.0", "null"))) {
+            call(post(target), owner, invalid, 400);
+        }
+        call(post(target), owner, stickerOnly, 200)
+                .andExpect(jsonPath("$.data.stickers[0].type").value("CLOVER"));
+        call(post(path("/members/" + ownerId + "/poke")), other, "{\"card\":\"MUSIC\",\"text\":\"Hi\"}", 200)
+                .andExpect(jsonPath("$.data.text").value("Hi"))
+                .andExpect(jsonPath("$.data.stickers").isEmpty());
+    }
+
     @Test void invalidAttendanceAndLocationSharingWindowAreRejected() throws Exception {
         call(put(path("/attendance/me")),owner,"{\"state\":\"ARRIVED\",\"etaMinutes\":10}",400);
         call(put(path("/attendance/me")),owner,"{\"state\":\"ARRIVED\"}",403);

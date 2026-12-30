@@ -1,0 +1,6 @@
+package com.gamgam.backend.poke.vo;
+
+public enum NoteSticker {
+    SUNGLASSES, RAINBOW, MUSICAL_NOTES, SMILING_HEARTS, RIBBON, CLOVER,
+    HEART_ON_FIRE, PLEADING, HALO, ENRAGED, TWO_HEARTS, BUBBLES
+}

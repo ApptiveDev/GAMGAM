@@ -3,7 +3,9 @@ package com.gamgam.backend.api.v1;
 import com.gamgam.backend.auth.security.AuthInterceptor;
 import com.gamgam.backend.global.response.ApiResponse;
 import com.gamgam.backend.poke.dto.PokeNotificationResponse;
+import com.gamgam.backend.poke.dto.PokeRequest;
 import com.gamgam.backend.poke.service.PokeService;
+import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
@@ -16,8 +18,9 @@ public class PokeController {
 
     @PostMapping("/appointments/{id}/members/{memberId}/poke")
     public ApiResponse<PokeNotificationResponse> poke(@PathVariable String id, @PathVariable String memberId,
-            @RequestAttribute(AuthInterceptor.USER_ID_ATTRIBUTE) String userId) {
-        return ApiResponse.ok(service.poke(id, userId, memberId));
+            @RequestAttribute(AuthInterceptor.USER_ID_ATTRIBUTE) String userId,
+            @Valid @RequestBody(required = false) PokeRequest request) {
+        return ApiResponse.ok(service.poke(id, userId, memberId, request));
     }
 
     @GetMapping("/notifications")

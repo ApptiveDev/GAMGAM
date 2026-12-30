@@ -5,6 +5,7 @@ import com.gamgam.backend.appointment.repository.AppointmentRepository;
 import com.gamgam.backend.global.exception.BusinessException;
 import com.gamgam.backend.global.exception.ErrorCode;
 import com.gamgam.backend.poke.dto.PokeNotificationResponse;
+import com.gamgam.backend.poke.dto.PokeRequest;
 import com.gamgam.backend.poke.entity.PokeNotification;
 import com.gamgam.backend.poke.repository.PokeNotificationRepository;
 import java.time.Duration;
@@ -26,7 +27,7 @@ public class PokeService {
     private final PokeNotificationRepository pokes;
 
     @Transactional
-    public PokeNotificationResponse poke(String appointmentId, String senderId, String recipientId) {
+    public PokeNotificationResponse poke(String appointmentId, String senderId, String recipientId, PokeRequest request) {
         var appointment = appointments.findByIdForUpdate(appointmentId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.APPOINTMENT_NOT_FOUND));
         if (!members.existsByAppointmentIdAndUserId(appointmentId, senderId)) {
@@ -42,7 +43,12 @@ public class PokeService {
         if (cooldownEnd.isPresent() && Instant.now().isBefore(cooldownEnd.get())) {
             throw new BusinessException(ErrorCode.POKE_COOLDOWN);
         }
-        return PokeNotificationResponse.from(pokes.save(new PokeNotification(appointmentId, senderId, recipientId)));
+        // 기존 앱은 요청 본문 없이 콕 찌르기를 전송한다.
+        var notification = request == null
+                ? new PokeNotification(appointmentId, senderId, recipientId)
+                : new PokeNotification(appointmentId, senderId, recipientId,
+                        request.card(), request.text(), request.stickers());
+        return PokeNotificationResponse.from(pokes.save(notification));
     }
 
     public Instant nextPokeAt(String appointmentId, String senderId, String recipientId, Instant now) {
