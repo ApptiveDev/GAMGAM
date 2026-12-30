@@ -23,11 +23,4 @@ public class AttendanceController {
     @GetMapping("/appointments/{id}/map")
     public ApiResponse<RoomMapResponse> map(@PathVariable String id,@RequestAttribute(AuthInterceptor.USER_ID_ATTRIBUTE) String user,
             @Valid @ModelAttribute RoomMapRequest r) {return ApiResponse.ok(maps.getMap(id,user,r.latitude(),r.longitude()));}
-    @PostMapping("/appointments/{id}/members/{memberId}/poke")
-    public ApiResponse<AttendanceService.Notification> poke(@PathVariable String id,@PathVariable String memberId,
-            @RequestAttribute(AuthInterceptor.USER_ID_ATTRIBUTE) String user) {return ApiResponse.ok(service.poke(id,user,memberId));}
-    @GetMapping("/notifications")
-    public ApiResponse<java.util.List<AttendanceService.Notification>> inbox(@RequestAttribute(AuthInterceptor.USER_ID_ATTRIBUTE) String user) {return ApiResponse.ok(service.inbox(user));}
-    @PutMapping("/notifications/{id}/read")
-    public ApiResponse<AttendanceService.Notification> read(@PathVariable String id,@RequestAttribute(AuthInterceptor.USER_ID_ATTRIBUTE) String user) {return ApiResponse.ok(service.read(user,id));}
 }

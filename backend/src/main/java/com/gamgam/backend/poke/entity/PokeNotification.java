@@ -1,4 +1,4 @@
-package com.gamgam.backend.map;
+package com.gamgam.backend.poke.entity;
 
 import jakarta.persistence.*;
 import java.time.Instant;
@@ -13,8 +13,11 @@ public class PokeNotification {
     @Column(nullable=false) private Instant createdAt;
     private Instant readAt;
     public PokeNotification(String appointmentId,String senderId,String recipientId) {
-        this.id=java.util.UUID.randomUUID().toString(); this.appointmentId=appointmentId; this.senderId=senderId;
-        this.recipientId=recipientId; this.createdAt=Instant.now();
+        this.id=java.util.UUID.randomUUID().toString();
+        this.appointmentId=appointmentId;
+        this.senderId=senderId;
+        this.recipientId=recipientId;
+        this.createdAt=Instant.now();
     }
     public void markRead() { if(readAt==null) readAt=Instant.now(); }
 }
