@@ -8,6 +8,7 @@ import '../../core/utils/date_text.dart';
 import '../../core/widgets/avatar.dart';
 import '../../core/widgets/layout.dart';
 import '../../data/repositories/appointment_repository.dart';
+import '../appointment/vote_messages.dart';
 
 /// 초대 링크(/invite/:code)로 들어왔을 때. 약속 미리보기 → 참여하기 → 방.
 class InvitePage extends StatefulWidget {
@@ -73,7 +74,14 @@ class _InvitePageState extends State<InvitePage> {
               : () async {
                   if (!alreadyIn) {
                     setState(() => _joining = true);
-                    await repo.join(a.id);
+                    try {
+                      await repo.join(a.id);
+                    } catch (e) {
+                      if (!context.mounted) return;
+                      setState(() => _joining = false);
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(joinErrorMessage(e))));
+                      return;
+                    }
                   }
                   if (context.mounted) context.go(AppRoutes.room(a.id));
                 },

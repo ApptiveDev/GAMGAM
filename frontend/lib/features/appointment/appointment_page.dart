@@ -58,6 +58,9 @@ class _AppointmentPageState extends State<AppointmentPage> {
   /// 배경 하늘색이 내용과 함께 위로 올라가도록 [PinkFrame]에 넘긴다.
   final _scroll = ScrollController();
 
+  /// "약속 참여하기"를 보내는 중. 두 번 눌리지 않게 버튼을 잠근다.
+  var _joining = false;
+
   /// 주소로 바로 들어와 목록에 없던 약속을 서버에서 받는 중.
   var _fetching = false;
 
@@ -113,6 +116,7 @@ class _AppointmentPageState extends State<AppointmentPage> {
               _Header(appointment: a, live: live),
               const SizedBox(height: 36),
               if (live) ..._liveSections(a) else ..._sections(a),
+              if (live) ..._joinSection(a, gap: 40),
             ]),
           ),
         ],
@@ -147,11 +151,42 @@ class _AppointmentPageState extends State<AppointmentPage> {
         const SizedBox(height: 20),
         _RegardlessButton(appointment: a, onTap: (selected) => _send(() => context.read<AppointmentRepository>().setRegardless(a.id, selected))),
       ],
+      ..._joinSection(a, gap: a.isCoordinating ? 36 : 68),
       if (a.isVotingPlace) ...[
         const SizedBox(height: 36),
         _recommendations(a),
       ],
     ];
+  }
+
+  /// "약속 참여하기". 아직 참여하지 않은 방 멤버에게만, 끝난 약속이 아니면 보인다.
+  List<Widget> _joinSection(Appointment a, {required double gap}) {
+    if (a.isCompleted || a.hasMember(context.read<AppointmentRepository>().me.id)) return const [];
+    return [
+      SizedBox(height: gap),
+      Center(
+        child: PillButton(
+          _joining ? '참여하는 중…' : '약속 참여하기',
+          style: PillStyle.light,
+          textStyle: GamText.button12,
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
+          onTap: _joining ? null : () => _join(a),
+        ),
+      ),
+    ];
+  }
+
+  Future<void> _join(Appointment a) async {
+    setState(() => _joining = true);
+    var message = '약속에 참여했어요';
+    try {
+      await context.read<AppointmentRepository>().join(a.id);
+    } catch (e) {
+      message = joinErrorMessage(e);
+    }
+    if (!mounted) return;
+    setState(() => _joining = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
   /// 시간 수정하기: "투표로 정하기" 페이지를 지금 후보·설정으로 열어 고친다.
@@ -540,7 +575,7 @@ class _Header extends StatelessWidget {
       const SizedBox(height: 10),
       MetaLine(
         leading: const GamIcon('ic_calendar_clock', size: 16),
-        // 방 멤버는 참여 전에도 약속을 본다. 투표하거나 상관없이 참여하면 참여자가 된다.
+        // 방 멤버는 참여 전에도 약속을 본다. 투표하거나 "약속 참여하기"를 누르면 참여자가 된다.
         parts: [status, '${a.participants.length}명 참여', if (!a.hasMember(me)) '나는 참여 전'],
       ),
       const SizedBox(height: 16),

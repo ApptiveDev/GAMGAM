@@ -193,6 +193,22 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
     return findById(appointment.id)!;
   }
 
+  /// 투표와 관계없이 약속에 참여하기(`PUT /appointments/{id}/members/me`). 방 멤버면 되고 확정된 약속도 된다.
+  @override
+  Future<void> join(String appointmentId) async {
+    if (!isServerAppointment(appointmentId)) return super.join(appointmentId);
+    final server = _fromJson(await client.put('/api/v1/appointments/$appointmentId/members/me') as Map<String, dynamic>);
+    updateFromServer(
+      appointmentId,
+      (a) => a.copyWith(
+        status: server.status,
+        participants: server.participants,
+        confirmedTime: server.confirmedTime,
+        confirmedPlace: server.confirmedPlace,
+      ),
+    );
+  }
+
   /// 약속 이름 바꾸기(`PATCH /appointments/{id}`, 약속장만).
   @override
   Future<void> rename(String appointmentId, String name) async {
