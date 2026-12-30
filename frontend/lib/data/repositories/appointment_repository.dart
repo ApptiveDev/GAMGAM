@@ -86,6 +86,7 @@ abstract class AppointmentRepository extends ChangeNotifier {
 
   Future<void> rename(String appointmentId, String name);
 
+  /// 투표와 관계없이 약속에 참여한다. 이미 참여 중이어도 성공이다.
   Future<void> join(String appointmentId);
 
   /// 투표하기. 시간은 여러 개, 장소는 한 곳만 고른다.
