@@ -113,7 +113,7 @@ public class AppointmentVotingService {
                         .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND)),
                 AppointmentMemberRole.MEMBER));
         if (regardless != null) participant.setRegardlessOfTimeAndPlace(regardless);
-        if (participant.isRegardlessOfTimeAndPlace()
+        if (participant.participatesWithoutVotes()
                 || votes.existsByAppointmentIdAndUserId(appointment.getId(), userId)) {
             if (existing.isEmpty()) members.save(participant);
         } else if (existing.isPresent() && participant.getRole() != AppointmentMemberRole.HOST) {
@@ -189,7 +189,7 @@ public class AppointmentVotingService {
         List<AppointmentVote> allVotes = votes.findByAppointmentIdOrderByIdAsc(appointment.getId());
         var votingUserIds = allVotes.stream().map(AppointmentVote::getUserId).collect(Collectors.toSet());
         var participatingMembers = members.findAllByAppointmentIdOrderByJoinedAtAsc(appointment.getId()).stream()
-                .filter(member -> member.isRegardlessOfTimeAndPlace() || votingUserIds.contains(member.getUser().getId()))
+                .filter(member -> member.participatesWithoutVotes() || votingUserIds.contains(member.getUser().getId()))
                 .toList();
         var participantIds = participatingMembers.stream().map(member -> member.getUser().getId()).toList();
         var regardlessIds = participatingMembers.stream().filter(AppointmentMember::isRegardlessOfTimeAndPlace)

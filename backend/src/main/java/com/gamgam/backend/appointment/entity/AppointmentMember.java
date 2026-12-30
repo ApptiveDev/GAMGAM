@@ -46,6 +46,17 @@ public class AppointmentMember {
     @Column(nullable = false, columnDefinition = "boolean default false")
     private boolean regardlessOfTimeAndPlace;
 
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean joinedDirectly;
+
+    public void joinDirectly() {
+        joinedDirectly = true;
+    }
+
+    public boolean participatesWithoutVotes() {
+        return joinedDirectly || regardlessOfTimeAndPlace;
+    }
+
     public void setRegardlessOfTimeAndPlace(boolean selected) {
         this.regardlessOfTimeAndPlace = selected;
     }

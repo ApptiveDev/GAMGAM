@@ -76,6 +76,13 @@ public class AppointmentController {
         return ApiResponse.ok(service.join(userId, request.inviteCode()));
     }
 
+    @PutMapping("/appointments/{id}/members/me")
+    public ApiResponse<AppointmentResponse> participate(
+            @RequestAttribute(AuthInterceptor.USER_ID_ATTRIBUTE) String userId,
+            @PathVariable String id) {
+        return ApiResponse.ok(service.participate(userId, id));
+    }
+
     @DeleteMapping("/appointments/{id}/members/me")
     public ApiResponse<Void> leave(
             @RequestAttribute(AuthInterceptor.USER_ID_ATTRIBUTE) String userId,
