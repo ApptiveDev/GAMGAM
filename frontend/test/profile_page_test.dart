@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gamgam/app.dart';
+import 'package:gamgam/core/config/app_links.dart';
 import 'package:gamgam/data/repositories/mock_appointment_repository.dart';
 import 'package:gamgam/data/repositories/mock_live_location_repository.dart';
 
@@ -33,6 +35,25 @@ void main() {
     await tester.tap(find.text('서비스 이용약관'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('서비스 이용약관은 준비 중이에요'), findsOneWidget);
+  });
+
+  testWidgets('내정보: 오류신고·기능 피드백은 구글폼을 연다', (tester) async {
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    final opened = <Object?>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'launch') opened.add((call.arguments as Map)['url']);
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await open(tester);
+    for (final row in ['오류신고', '기능 피드백']) {
+      await tester.tap(find.text(row));
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    expect(opened, [AppLinks.errorReport, AppLinks.feedback]);
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   testWidgets('내정보: 프로필 수정은 이름 입력 창을 연다', (tester) async {
