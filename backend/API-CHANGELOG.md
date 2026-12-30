@@ -1,5 +1,18 @@
 # API 명세 반영 기록
 
+## 쪽지 전송 및 빠른 답장
+
+`backend/feat/poke-note`의 `255a195`를 기준으로 [상세 명세](API-REFERENCE.md#쪽지와-빠른-답장)와 [화면 연동 가이드](API.md#쪽지와-빠른-답장)를 갱신했습니다. 운영 배포 여부는 별도로 확인하세요.
+
+| 구분 | 메서드와 경로 | 변경 내용 | 팀 명세 |
+| --- | --- | --- | --- |
+| 확장 | `POST /api/v1/appointments/{id}/members/{memberId}/poke` | 카드·문구·스티커 전송, 본문 없는 요청 유지 | [전송](https://app.notion.com/p/424e3d4189a5816f97c6fa80ac8582ea) |
+| 확장 | `GET /api/v1/notifications` | 일반 쪽지와 빠른 답장을 함께 조회 | [조회](https://app.notion.com/p/424e3d4189a581219d0ccfb932cea324) |
+| 확장 | `PUT /api/v1/notifications/{id}/read` | 두 유형 모두 최초 읽음 시각과 알림 내용 반환 | [읽음](https://app.notion.com/p/424e3d4189a58101a588c609fc61e04b) |
+| 신규 | `PUT /api/v1/notifications/{id}/reply` | 원본당 한 번 답장, 동일 요청 재시도 지원 | [빠른 답장](https://app.notion.com/p/446e3d4189a581e9a3afe62ca906aa54) |
+
+## 기존 화면 API 통합 기록
+
 - 기준 구현: `69cc4d4`; 원격 main `63d51c9`와 통합.
 - 검증: Java 21, `gradlew test bootJar --no-daemon`, 157 tests, 0 failures/errors/skips.
 - Notion 기존 29개 중 변경 대상 27개 갱신, 신규 32개 추가. 로그아웃·health는 기존 계약 유지.
