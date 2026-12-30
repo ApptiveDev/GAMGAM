@@ -205,6 +205,94 @@ class FigmaApiFlowTests {
                 .andExpect(jsonPath("$.data.stickers").isEmpty());
     }
 
+    @Test void quickReplyReachesTheOriginalSenderAndDoesNotStartAPokeCooldown() throws Exception {
+        confirmNow();
+        var original = data(call(post(path("/members/" + otherId + "/poke")), owner,
+                "{\"card\":\"HEART\",\"text\":\"어디쯤이야?\"}", 200));
+        assertThat(original.path("type").asText()).isEqualTo("POKE");
+        String originalId = original.path("id").asText();
+        String url = "/api/v1/notifications/" + originalId + "/reply";
+        String body = "{\"reply\":\"FIVE_MINUTES\"}";
+        var sent = data(call(put(url), other, body, 200));
+        String replyId = sent.path("id").asText();
+        assertThat(replyId).isNotBlank().isNotEqualTo(originalId);
+        call(put(url), other, body, 200).andExpect(jsonPath("$.data.id").value(replyId));
+        call(put(url), other, "{\"reply\":\"TEN_MINUTES\"}", 409)
+                .andExpect(jsonPath("$.code").value("POKE_ALREADY_REPLIED"));
+
+        var inbox = data(call(get("/api/v1/notifications"), owner, null, 200));
+        assertThat(inbox.size()).isOne();
+        var read = data(call(put("/api/v1/notifications/" + replyId + "/read"), owner, null, 200));
+        for (var notification : List.of(sent, inbox.get(0), read)) {
+            assertThat(notification.path("id").asText()).isEqualTo(replyId);
+            assertThat(notification.path("appointmentId").asText()).isEqualTo(id);
+            assertThat(notification.path("senderId").asText()).isEqualTo(otherId);
+            assertThat(notification.path("recipientId").asText()).isEqualTo(ownerId);
+            assertThat(notification.path("type").asText()).isEqualTo("REPLY");
+            assertThat(notification.path("replyToId").asText()).isEqualTo(originalId);
+            assertThat(notification.path("reply").asText()).isEqualTo("FIVE_MINUTES");
+        }
+        assertThat(inbox.get(0).path("readAt").isNull()).isTrue();
+        assertThat(read.path("readAt").isTextual()).isTrue();
+        call(get("/api/v1/notifications"), other, null, 200)
+                .andExpect(jsonPath("$.data[0].readAt").isNotEmpty());
+        call(put("/api/v1/notifications/" + replyId + "/reply"), owner, body, 400);
+
+        var roster = data(call(get(path("/attendance")), other, null, 200));
+        for (var person : roster.path("participants")) {
+            assertThat(person.path("nextPokeAt").isNull()).isTrue();
+        }
+        call(post(path("/members/" + ownerId + "/poke")), other, null, 200);
+        call(post(path("/members/" + otherId + "/poke")), owner, null, 429);
+    }
+
+    @Test void onlyRecipientCanReplyAndExistingPokeCooldownDoesNotBlockReplies() throws Exception {
+        confirmNow();
+        call(post(path("/members/" + ownerId + "/poke")), other, null, 200);
+        var original = data(call(post(path("/members/" + otherId + "/poke")), owner, null, 200));
+        String notification = "/api/v1/notifications/" + original.path("id").asText();
+        String url = notification + "/reply";
+        String body = "{\"reply\":\"LEAVING_NOW\"}";
+        call(put(url), owner, body, 404);
+        call(put(url), outsider, body, 404);
+        call(put("/api/v1/notifications/missing/reply"), other, body, 404);
+        call(put(url), other, "{}", 400);
+        call(put(url), other, "{\"reply\":\"UNKNOWN\"}", 400);
+        call(put(notification + "/read"), other, null, 200);
+        call(put(url), other, body, 200).andExpect(jsonPath("$.data.reply").value("LEAVING_NOW"));
+        call(post(path("/members/" + ownerId + "/poke")), other, null, 429);
+    }
+
+    @Test void removedMemberCannotReplyToAnOldPoke() throws Exception {
+        confirmNow();
+        var original = data(call(post(path("/members/" + otherId + "/poke")), owner, null, 200));
+        call(delete(path("/members/" + otherId)), owner, null, 200);
+        call(put("/api/v1/notifications/" + original.path("id").asText() + "/reply"), other,
+                "{\"reply\":\"TEN_MINUTES\"}", 403);
+        call(get("/api/v1/notifications"), owner, null, 200).andExpect(jsonPath("$.data").isEmpty());
+    }
+
+    @Test void simultaneousQuickReplyRetriesCreateOneNotification() throws Exception {
+        confirmNow();
+        var original = data(call(post(path("/members/" + otherId + "/poke")), owner, null, 200));
+        String url = "/api/v1/notifications/" + original.path("id").asText() + "/reply";
+        var gate = new java.util.concurrent.CountDownLatch(1);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<String> task = () -> {
+                gate.await();
+                return data(call(put(url), other, "{\"reply\":\"TEN_MINUTES\"}", 200)).path("id").asText();
+            };
+            var first = pool.submit(task);
+            var second = pool.submit(task);
+            gate.countDown();
+            assertThat(first.get(15, java.util.concurrent.TimeUnit.SECONDS))
+                    .isEqualTo(second.get(15, java.util.concurrent.TimeUnit.SECONDS));
+        }
+        call(get("/api/v1/notifications"), owner, null, 200)
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].reply").value("TEN_MINUTES"));
+    }
+
     @Test void invalidAttendanceAndLocationSharingWindowAreRejected() throws Exception {
         call(put(path("/attendance/me")),owner,"{\"state\":\"ARRIVED\",\"etaMinutes\":10}",400);
         call(put(path("/attendance/me")),owner,"{\"state\":\"ARRIVED\"}",403);
