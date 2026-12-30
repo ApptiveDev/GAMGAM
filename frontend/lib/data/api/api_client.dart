@@ -18,10 +18,14 @@ class ApiException implements Exception {
 
 /// 로그인한 사용자. 서버 user id는 앱 목업의 참여자 id와 다르다.
 class ApiUser {
-  const ApiUser({required this.id, required this.name});
+  const ApiUser({required this.id, required this.name, this.email, this.avatarUrl});
 
   final String id;
   final String name;
+  final String? email;
+
+  /// 서버 프로필 사진. 없으면 null.
+  final String? avatarUrl;
 }
 
 /// Spring Boot API를 부르는 공용 클라이언트.
@@ -144,7 +148,12 @@ class ApiClient {
     onSessionChanged?.call();
   }
 
-  static ApiUser _userFrom(Map<String, dynamic> json) => ApiUser(id: json['id'] as String, name: json['name'] as String);
+  static ApiUser _userFrom(Map<String, dynamic> json) => ApiUser(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        email: json['email'] as String?,
+        avatarUrl: json['avatarUrl'] as String?,
+      );
 
   Future<dynamic> _send(String method, String path, [Object? body]) async {
     await ensureLoggedIn();

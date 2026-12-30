@@ -28,7 +28,7 @@ abstract final class AppTheme {
     );
   }
 
-  /// 와이어프레임 시절 테마. 지도·위치 공유·도착·벌칙·초대·내정보 화면은 디자인이 나오기 전까지 이걸로 그린다.
+  /// 와이어프레임 시절 테마. 지도·위치 공유·도착·벌칙·초대 화면은 디자인이 나오기 전까지 이걸로 그린다.
   static ThemeData get light {
     final base = ThemeData(
       useMaterial3: true,
