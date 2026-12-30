@@ -117,6 +117,21 @@ public class AppointmentService {
     }
 
     @Transactional
+    public AppointmentResponse participate(String userId, String appointmentId) {
+        Appointment appointment = repository.findByIdForUpdate(appointmentId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.APPOINTMENT_NOT_FOUND));
+        rooms.requireMember(appointment.getRoomId(), userId);
+        if (appointment.getStatus() == AppointmentStatus.COMPLETED) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST);
+        }
+        AppointmentMember member = memberRepository.findByAppointmentIdAndUserId(appointmentId, userId)
+                .orElseGet(() -> memberRepository.save(new AppointmentMember(UUID.randomUUID().toString(),
+                        appointment, findUser(userId), AppointmentMemberRole.MEMBER)));
+        member.joinDirectly();
+        return toResponse(appointment);
+    }
+
+    @Transactional
     public void leave(String userId, String appointmentId) {
         Appointment appointment = findAccessible(userId, appointmentId);
         if (appointment.getHostId().equals(userId)) {

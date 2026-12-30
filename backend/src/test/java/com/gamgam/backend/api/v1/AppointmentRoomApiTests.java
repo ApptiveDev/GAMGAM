@@ -1,5 +1,6 @@
 package com.gamgam.backend.api.v1;
 
+import static com.gamgam.backend.appointment.AppointmentFixtures.all;
 import static com.gamgam.backend.appointment.AppointmentFixtures.both;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -81,6 +82,60 @@ class AppointmentRoomApiTests {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.participating").value(false));
         assertThat(members.existsByAppointmentIdAndUserId(id, "read-member")).isFalse();
 
+    }
+
+    @Test
+    void joinConfirmedAppointmentWithoutVotingAndLeave() throws Exception {
+        String base = "/api/v1/appointments/" + service.create(roomId, "read-host", all()).id();
+        String token = bearer("read-member");
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(put(base + "/members/me").header("Authorization", token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.status").value("CONFIRMED"))
+                    .andExpect(jsonPath("$.data.members.length()").value(2))
+                    .andExpect(jsonPath("$.data.timeVotes").isEmpty())
+                    .andExpect(jsonPath("$.data.placeVotes").isEmpty());
+        }
+        mvc.perform(get(base + "/votes").header("Authorization", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.participating").value(true))
+                .andExpect(jsonPath("$.data.participantIds[0]").value("read-member"))
+                .andExpect(jsonPath("$.data.participatingRegardless").value(false));
+        mvc.perform(delete(base + "/members/me").header("Authorization", token))
+                .andExpect(status().isOk());
+        mvc.perform(get(base + "/votes").header("Authorization", token))
+                .andExpect(jsonPath("$.data.participating").value(false));
+    }
+
+    @Test
+    void directParticipationPreservesVotesAndSurvivesWithdrawalOfLastVote() throws Exception {
+        String base = "/api/v1/appointments/" + id;
+        String token = bearer("read-member");
+        mvc.perform(put(base + "/votes/time").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content(voteBody("time", 0)))
+                .andExpect(status().isOk());
+        mvc.perform(put(base + "/members/me").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.timeVotes").isNotEmpty());
+        mvc.perform(put(base + "/votes/time").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content(voteBody("time")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.participating").value(true))
+                .andExpect(jsonPath("$.data.timeOptions[0].voteCount").value(0));
+    }
+
+    @Test
+    void directParticipationRequiresRoomMembershipAndAnOpenAppointment() throws Exception {
+        String target = "/api/v1/appointments/" + id + "/members/me";
+        mvc.perform(put(target)).andExpect(status().isUnauthorized());
+        mvc.perform(put(target).header("Authorization", bearer("read-outsider")))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/v1/appointments/missing/members/me").header("Authorization", bearer("read-member")))
+                .andExpect(status().isNotFound());
+        String completed = service.create(roomId, "read-host", all()).id();
+        service.complete("read-host", completed);
+        mvc.perform(put("/api/v1/appointments/" + completed + "/members/me")
+                        .header("Authorization", bearer("read-member")))
+                .andExpect(status().isBadRequest());
+        assertThat(members.existsByAppointmentIdAndUserId(completed, "read-member")).isFalse();
     }
 
     @Test

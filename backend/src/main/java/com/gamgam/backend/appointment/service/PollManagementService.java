@@ -95,7 +95,7 @@ public class PollManagementService {
     private void clearCandidate(Appointment a, VoteType type, String candidate) {
         votes.deleteCandidate(a.getId(), type, candidate);
         for (var m : members.findAllByAppointmentIdOrderByJoinedAtAsc(a.getId())) {
-            if (m.getRole() != AppointmentMemberRole.HOST && !m.isRegardlessOfTimeAndPlace()
+            if (m.getRole() != AppointmentMemberRole.HOST && !m.participatesWithoutVotes()
                     && !votes.existsByAppointmentIdAndUserId(a.getId(), m.getUser().getId())) participation.remove(m);
         }
     }
