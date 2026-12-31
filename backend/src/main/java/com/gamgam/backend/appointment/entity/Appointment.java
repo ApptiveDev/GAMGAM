@@ -96,6 +96,14 @@ public class Appointment {
 
     public void rename(String name) { this.name = name; }
 
+    public boolean isWithinSharingWindow(Instant now) {
+        if (status != AppointmentStatus.CONFIRMED || confirmedTime == null) return false;
+        var policy = locationSharing == null ? LocationSharingPolicy.defaults() : locationSharing;
+        Instant time = confirmedTime.toInstant();
+        return !now.isBefore(time.minusSeconds(policy.startMinutesBefore() * 60L))
+                && !now.isAfter(time.plusSeconds(policy.maxMinutesAfter() * 60L));
+    }
+
     public void confirmTime(String candidateId) {
         confirmedTime = candidatesTime.stream().filter(candidate -> candidate.getCandidateId().equals(candidateId))
                 .findFirst().orElseThrow(() -> new BusinessException(ErrorCode.INVALID_VOTE_OPTION)).getTime();

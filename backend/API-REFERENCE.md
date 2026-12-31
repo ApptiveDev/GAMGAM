@@ -1,6 +1,6 @@
 # 신규 화면 API 상세 명세
 
-기준: 백엔드 구현 69cc4d4, main 통합. 구현 완료와 운영 배포는 별개입니다.
+기본 명세는 백엔드 `69cc4d4`의 main 통합을 기준으로 합니다. [쪽지와 빠른 답장](#쪽지와-빠른-답장)은 `255a195` 기준입니다. 운영 배포 여부는 별도로 확인하세요.
 
 ## 홈 약속 조회
 
@@ -2374,158 +2374,291 @@ CONFIRMED 및 공유 시간창 내에서만 허용합니다. state 필수. EN_RO
 
 ---
 
-## 참여자 콕 찌르기
+## 쪽지와 빠른 답장
 
-### 동작 설명
+`backend/feat/poke-note`의 `255a195` 기준입니다. 운영 배포 여부는 별도로 확인하세요. 모든 요청에 `Authorization: Bearer <accessToken>`이 필요합니다. 본문을 보낼 때는 `Content-Type: application/json`을 사용합니다.
+
+| 작업 | 메서드와 경로 | 성공 시 `data` |
+| --- | --- | --- |
+| [참여자 콕 찌르기](#참여자-콕-찌르기) | `POST /api/v1/appointments/{id}/members/{memberId}/poke` | 새 쪽지 |
+| [내 알림 조회](#내-알림-조회) | `GET /api/v1/notifications` | 수신 알림 배열 |
+| [알림 읽음 처리](#알림-읽음-처리) | `PUT /api/v1/notifications/{id}/read` | 읽음 처리한 알림 |
+| [쪽지 빠른 답장](#쪽지-빠른-답장) | `PUT /api/v1/notifications/{id}/reply` | 답장 알림 |
+
+### 공통 알림 객체
+
+성공 시 HTTP 200과 `{"success":true,"data":...}`를 반환합니다. 목록에서는 `data[]`의 각 항목이 아래 형태입니다. 예시에서는 ID를 짧게 표기합니다.
+
+| 필드 | 타입 | 의미 |
+| --- | --- | --- |
+| `id` | string | 알림 ID. 읽음 처리와 빠른 답장 경로에 사용 |
+| `appointmentId` | string | 해당 약속 ID |
+| `senderId`, `recipientId` | string | 이 알림을 보낸 사용자와 받은 사용자 ID |
+| `createdAt` | string | 생성 시각, UTC ISO 8601 |
+| `readAt` | string 또는 null | 최초 읽음 시각, UTC ISO 8601. 미확인은 `null` |
+| `type` | string | `POKE`는 일반 쪽지, `REPLY`는 빠른 답장 |
+| `card` | string 또는 null | 카드 종류. 본문 없는 콕 찌르기와 답장은 `null` |
+| `text` | string 또는 null | 줄바꿈을 포함한 문구. 문구가 없으면 `null` |
+| `stickers` | object[] | 전송 순서를 유지한 스티커 배열. 없으면 `[]` |
+| `replyToId` | string 또는 null | 답장이 가리키는 원본 쪽지 ID. 일반 쪽지는 `null` |
+| `reply` | string 또는 null | 빠른 답장 선택값. 일반 쪽지는 답장을 받은 뒤에도 `null` |
+
+오류 응답은 `{"success":false,"code":"...","message":"...","fieldErrors":{}}` 형식입니다. 필드 검증에 실패하면 `fieldErrors`에 상세 내용이 포함됩니다.
+
+---
+
+## 참여자 콕 찌르기
 
 `POST /api/v1/appointments/{id}/members/{memberId}/poke`
 
-대상 약속 멤버에게 콕 찌르기 알림을 저장합니다.
-
-인증: `Authorization: Bearer <accessToken>`. 권한: **약속 멤버**.
+같은 약속의 다른 참여자에게 카드·문구·스티커를 담은 쪽지 또는 본문 없는 콕 찌르기를 보냅니다.
 
 ### Request
 
-| 필드 | 위치 | 타입 | 필수 | 기본값·허용값 |
-| --- | --- | --- | --- | --- |
-| id | path | string | 필수 | ""  |
-| memberId | path | string | 필수 | ""  |
+경로의 `id`는 약속 ID, `memberId`는 받을 참여자의 사용자 ID입니다. 자신에게 보낼 수 없습니다.
 
-요청 본문 없음.
+**본문을 생략**하면 기존 콕 찌르기로 저장됩니다. **JSON 객체를 보내면** 카드와 함께 문구 또는 스티커가 하나 이상 필요합니다. `{}`나 카드만 있는 객체는 거절됩니다.
+
+```json
+{
+  "card": "HEART",
+  "text": "어디쯤이야?",
+  "stickers": [
+    {"type": "RIBBON", "dx": 0.3, "dy": 0.6, "scale": 1.2, "rotation": 0.5}
+  ]
+}
+```
+
+| 필드 | 타입 | 요청 규칙 |
+| --- | --- | --- |
+| `card` | string | 본문이 있으면 필수. `AIRMAIL`, `GRID`, `CHECK`, `FLOWER`, `HEART`, `MUSIC` |
+| `text` | string | 최대 200자. 생략, `null`, 공백뿐인 문구는 문구 없음으로 처리 |
+| `stickers` | object[] | 최대 50개. 생략 또는 `null`이면 빈 배열. 배열 안의 `null`은 불가 |
+| `stickers[].type` | string | 스티커 종류. 아래 12종 중 하나 |
+| `stickers[].dx`, `stickers[].dy` | number | 카드 왼쪽 위를 (0, 0), 오른쪽 아래를 (1, 1)로 본 중심 좌표. 각각 0 이상 1 이하 |
+| `stickers[].scale` | number | 배율 0.3 이상 2.0 이하 |
+| `stickers[].rotation` | number | 라디안 단위의 유한한 수. 음수 허용 |
+
+각 스티커의 다섯 필드는 모두 필수입니다. 스티커 종류는 `SUNGLASSES`, `RAINBOW`, `MUSICAL_NOTES`, `SMILING_HEARTS`, `RIBBON`, `CLOVER`, `HEART_ON_FIRE`, `PLEADING`, `HALO`, `ENRAGED`, `TWO_HEARTS`, `BUBBLES`입니다.
 
 ### Response
 
-성공 **HTTP 200**.
+새로 만든 `POKE` 알림을 `data`에 반환합니다.
 
-| 필드 | 타입 | 필수 여부 | 설명·제한 |
-| --- | --- | --- | --- |
-| success | boolean | — | 성공 여부(true) |
-| data | object | — | 응답 데이터; 반환값이 없으면 null |
-| data.id | string | — | 리소스 ID(경로에 따라 방·사용자·알림·이미지 등) |
-| data.appointmentId | string | — | 약속 ID |
-| data.senderId | string | — | 알림 발신 사용자 ID |
-| data.recipientId | string | — | 알림 수신 사용자 ID |
-| data.createdAt | string(date-time) | — | 생성 시각(UTC) |
-| data.readAt | string(date-time) | — | 최초 읽음 시각(UTC); 미확인 null |
+```json
+{
+  "success": true,
+  "data": {
+    "id": "note-1",
+    "appointmentId": "appt-1",
+    "senderId": "user-a",
+    "recipientId": "user-b",
+    "createdAt": "2026-12-30T08:00:00Z",
+    "readAt": null,
+    "card": "HEART",
+    "text": "어디쯤이야?",
+    "stickers": [
+      {
+        "type": "RIBBON",
+        "dx": 0.3,
+        "dy": 0.6,
+        "scale": 1.2,
+        "rotation": 0.5
+      }
+    ],
+    "type": "POKE",
+    "replyToId": null,
+    "reply": null
+  }
+}
+```
 
 ### 동작 규칙·주의사항
 
-공유 시간창 내에서만 가능. 자신은 찌를 수 없습니다. 약속/발신자/수신자별5분 쿨다운으로 중복 시429 POKE_COOLDOWN. 실제 기기 푸시는 미연동이며 알림함 조회로 확인합니다.
+두 사용자 모두 약속 참여자여야 합니다. 약속이 `CONFIRMED` 상태이고 위치 공유 시간창 안에 있어야 전송할 수 있습니다. 기본 시간창은 약속 30분 전부터 30분 후까지이며 양 끝을 포함합니다. 실제 위치 공유를 켤 필요는 없습니다.
+
+같은 약속에서 같은 발신자가 같은 수신자에게 보낸 일반 쪽지는 5분에 한 번만 허용됩니다. 본문이 없는 요청도 포함됩니다. 도착 현황의 `participants[].nextPokeAt`은 해당 상대에게 다시 보낼 수 있는 시각이며 제한이 없으면 `null`입니다. 답장은 이 시각을 바꾸지 않습니다.
 
 ### 오류 응답
 
 | HTTP | code | 발생 조건 |
 | --- | --- | --- |
-| 401 | AUTHENTICATION_REQUIRED / INVALID_TOKEN | 인증 누락 또는 만료·무효 토큰 |
-| 400 | BAD_REQUEST / VALIDATION_ERROR | 요청 형식·필수값·범위·상태 조건 위반 |
-| 404 | APPOINTMENT_NOT_FOUND | 약속 없음 |
-| 403 | ROOM_ACCESS_DENIED / APPOINTMENT_ACCESS_DENIED / APPOINTMENT_HOST_ONLY | 해당 API에 필요한 방·약속·호스트 권한 없음 |
-| 404 | MEMBER_NOT_FOUND | 대상이 약속 멤버가 아님 |
-| 429 | POKE_COOLDOWN | 같은 대상에 5분 이내 재요청 |
-
-오류는 `{"success":false,"code":"...","message":"...","fieldErrors":{}}` 형식입니다. 필드 검증 실패 시 fieldErrors에 상세 내용이 포함됩니다. 조건이 겹치면 먼저 검사된 오류를 반환합니다.
-
-### 기준
-
-백엔드 구현 `69cc4d4`와 main 통합 기준. 구현 완료와 운영 배포 여부는 별개입니다.
+| 400 | `BAD_REQUEST` | 잘못된 JSON·열거값, 미확정 약속, 공유 시간창 밖 또는 자신에게 전송 |
+| 400 | `VALIDATION_ERROR` | 카드 누락, 빈 쪽지, 길이·개수 초과, 스티커 필드 누락 또는 범위 위반 |
+| 401 | `AUTHENTICATION_REQUIRED` / `INVALID_TOKEN` | 토큰 누락, 만료 또는 인증 실패 |
+| 403 | `APPOINTMENT_ACCESS_DENIED` | 요청자가 약속 참여자가 아님 |
+| 404 | `APPOINTMENT_NOT_FOUND` | 약속이 존재하지 않음 |
+| 404 | `MEMBER_NOT_FOUND` | 받을 사용자가 약속 참여자가 아님 |
+| 429 | `POKE_COOLDOWN` | 같은 약속에서 같은 상대에게 5분 이내 다시 전송 |
 
 ---
 
 ## 내 알림 조회
 
-### 동작 설명
-
 `GET /api/v1/notifications`
 
-수신한 콕 찌르기 알림을 최신순으로 최대100개 조회합니다.
-
-인증: `Authorization: Bearer <accessToken>`. 권한: **인증 사용자**.
+로그인한 사용자가 받은 모든 약속의 쪽지와 답장을 합쳐 최신순으로 최대 100개 반환합니다. 요청 본문, 필터, 페이지네이션은 없습니다. 조회만으로는 읽음 처리되지 않습니다.
 
 ### Request
 
-요청 본문 없음.
+요청 본문과 쿼리 파라미터가 없습니다.
 
 ### Response
 
-성공 **HTTP 200**.
+`data`는 알림 객체의 배열입니다. 받은 알림이 없으면 `[]`입니다.
 
-| 필드 | 타입 | 필수 여부 | 설명·제한 |
-| --- | --- | --- | --- |
-| success | boolean | — | 성공 여부(true) |
-| data | object[] | — | 응답 데이터; 반환값이 없으면 null |
-| data[].id | string | — | 리소스 ID(경로에 따라 방·사용자·알림·이미지 등) |
-| data[].appointmentId | string | — | 약속 ID |
-| data[].senderId | string | — | 알림 발신 사용자 ID |
-| data[].recipientId | string | — | 알림 수신 사용자 ID |
-| data[].createdAt | string(date-time) | — | 생성 시각(UTC) |
-| data[].readAt | string(date-time) | — | 최초 읽음 시각(UTC); 미확인 null |
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": "reply-1",
+      "appointmentId": "appt-1",
+      "senderId": "user-b",
+      "recipientId": "user-a",
+      "createdAt": "2026-12-30T08:01:00Z",
+      "readAt": null,
+      "card": null,
+      "text": null,
+      "stickers": [],
+      "type": "REPLY",
+      "replyToId": "note-1",
+      "reply": "FIVE_MINUTES"
+    }
+  ]
+}
+```
 
 ### 동작 규칙·주의사항
 
-다른 사용자의 알림은 포함하지 않습니다. readAt이 null이면 읽지 않은 알림. 페이지네이션 없음.
+`appointmentId`로 현재 약속을 고르고 `readAt`이 `null`인 항목을 확인합니다. `type`이 `POKE`이면 카드 내용을 표시하고, `REPLY`이면 `replyToId`로 원본과 연결해 `reply`에 해당하는 문구를 표시합니다. 기기 푸시는 제공하지 않으므로 알림함을 주기적으로 조회해 새 알림을 확인합니다.
 
 ### 오류 응답
 
 | HTTP | code | 발생 조건 |
 | --- | --- | --- |
-| 401 | AUTHENTICATION_REQUIRED / INVALID_TOKEN | 인증 누락 또는 만료·무효 토큰 |
-| 400 | BAD_REQUEST / VALIDATION_ERROR | 요청 형식·필수값·범위·상태 조건 위반 |
-
-오류는 `{"success":false,"code":"...","message":"...","fieldErrors":{}}` 형식입니다. 필드 검증 실패 시 fieldErrors에 상세 내용이 포함됩니다. 조건이 겹치면 먼저 검사된 오류를 반환합니다.
-
-### 기준
-
-백엔드 구현 `69cc4d4`와 main 통합 기준. 구현 완료와 운영 배포 여부는 별개입니다.
+| 401 | `AUTHENTICATION_REQUIRED` / `INVALID_TOKEN` | 토큰 누락, 만료 또는 인증 실패 |
 
 ---
 
 ## 알림 읽음 처리
 
-### 동작 설명
-
 `PUT /api/v1/notifications/{id}/read`
 
-수신 알림을 읽음 처리합니다.
-
-인증: `Authorization: Bearer <accessToken>`. 권한: **알림 수신자 본인**.
+받은 쪽지 또는 답장을 읽음 처리합니다.
 
 ### Request
 
-| 필드 | 위치 | 타입 | 필수 | 기본값·허용값 |
-| --- | --- | --- | --- | --- |
-| id | path | string | 필수 | ""  |
-
-요청 본문 없음.
+경로의 `id`는 본인이 받은 쪽지 또는 답장의 알림 ID입니다. 요청 본문은 없습니다. 위치 공유 시간창이 끝난 뒤에도 읽을 수 있습니다.
 
 ### Response
 
-성공 **HTTP 200**.
+`data`에 읽음 처리한 알림을 반환합니다.
 
-| 필드 | 타입 | 필수 여부 | 설명·제한 |
-| --- | --- | --- | --- |
-| success | boolean | — | 성공 여부(true) |
-| data | object | — | 응답 데이터; 반환값이 없으면 null |
-| data.id | string | — | 리소스 ID(경로에 따라 방·사용자·알림·이미지 등) |
-| data.appointmentId | string | — | 약속 ID |
-| data.senderId | string | — | 알림 발신 사용자 ID |
-| data.recipientId | string | — | 알림 수신 사용자 ID |
-| data.createdAt | string(date-time) | — | 생성 시각(UTC) |
-| data.readAt | string(date-time) | — | 최초 읽음 시각(UTC); 미확인 null |
+```json
+{
+  "success": true,
+  "data": {
+    "id": "note-1",
+    "appointmentId": "appt-1",
+    "senderId": "user-a",
+    "recipientId": "user-b",
+    "createdAt": "2026-12-30T08:00:00Z",
+    "readAt": "2026-12-30T08:00:30Z",
+    "card": "HEART",
+    "text": "어디쯤이야?",
+    "stickers": [
+      {
+        "type": "RIBBON",
+        "dx": 0.3,
+        "dy": 0.6,
+        "scale": 1.2,
+        "rotation": 0.5
+      }
+    ],
+    "type": "POKE",
+    "replyToId": null,
+    "reply": null
+  }
+}
+```
 
 ### 동작 규칙·주의사항
 
-없는 ID 또는 타인 알림은404 NOT_FOUND. 재호출은 기존 최초 읽음 시각을 유지합니다.
+성공하면 `data`에 해당 알림을 반환합니다. `readAt`은 처음 읽은 시각으로 고정됩니다. 같은 알림을 다시 읽거나 이미 읽은 쪽지에 답장해도 바뀌지 않습니다.
 
 ### 오류 응답
 
 | HTTP | code | 발생 조건 |
 | --- | --- | --- |
-| 401 | AUTHENTICATION_REQUIRED / INVALID_TOKEN | 인증 누락 또는 만료·무효 토큰 |
-| 400 | BAD_REQUEST / VALIDATION_ERROR | 요청 형식·필수값·범위·상태 조건 위반 |
-| 404 | NOT_FOUND | 리소스 없음 또는 접근 권한 없음 |
+| 401 | `AUTHENTICATION_REQUIRED` / `INVALID_TOKEN` | 토큰 누락, 만료 또는 인증 실패 |
+| 404 | `NOT_FOUND` | 존재하지 않는 알림이거나 본인이 받은 알림이 아님 |
 
-오류는 `{"success":false,"code":"...","message":"...","fieldErrors":{}}` 형식입니다. 필드 검증 실패 시 fieldErrors에 상세 내용이 포함됩니다. 조건이 겹치면 먼저 검사된 오류를 반환합니다.
+---
 
-### 기준
+## 쪽지 빠른 답장
 
-백엔드 구현 `69cc4d4`와 main 통합 기준. 구현 완료와 운영 배포 여부는 별개입니다.
+`PUT /api/v1/notifications/{id}/reply`
+
+받은 쪽지에 정해진 문구로 한 번 답장합니다. 원래 발신자의 알림함에 새 답장이 저장됩니다.
+
+### Request
+
+경로의 `id`는 본인이 받은 **원본 쪽지**의 알림 ID입니다. 이미 읽은 쪽지와 본문 없이 받은 콕 찌르기에도 답장할 수 있습니다. 답장 알림에는 다시 답장할 수 없습니다.
+
+```json
+{"reply": "FIVE_MINUTES"}
+```
+
+문자열 필드 `reply`는 필수입니다.
+
+| 값 | 표시 문구 |
+| --- | --- |
+| `FIVE_MINUTES` | 5분 뒤 도착 |
+| `TEN_MINUTES` | 10분 뒤 도착 |
+| `LEAVING_NOW` | 지금 출발 |
+
+### Response
+
+`data`에 새로 생성했거나 기존에 저장된 `REPLY` 알림을 반환합니다.
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "reply-1",
+    "appointmentId": "appt-1",
+    "senderId": "user-b",
+    "recipientId": "user-a",
+    "createdAt": "2026-12-30T08:01:00Z",
+    "readAt": null,
+    "card": null,
+    "text": null,
+    "stickers": [],
+    "type": "REPLY",
+    "replyToId": "note-1",
+    "reply": "FIVE_MINUTES"
+  }
+}
+```
+
+### 동작 규칙·주의사항
+
+첫 답장에는 다음 조건이 적용됩니다. 두 사용자 모두 약속 참여자여야 합니다. 약속이 `CONFIRMED` 상태이고 위치 공유 시간창 안에 있어야 전송할 수 있습니다. 기본 시간창은 약속 30분 전부터 30분 후까지이며 양 끝을 포함합니다. 실제 위치 공유를 켤 필요는 없습니다.
+
+- 첫 답장을 보내면 원본을 읽음 처리하고 원래 발신자에게 새 `REPLY` 알림을 보냅니다. 응답의 `id`는 답장 ID이고 `replyToId`가 원본 ID입니다.
+- 원본당 답장은 하나입니다. 같은 값으로 재시도하면 기존 답장을 HTTP 200으로 반환하고, 다른 값으로 변경하면 HTTP 409를 반환합니다.
+- 일반 쪽지의 5분 제한 중에도 답장할 수 있습니다. 답장은 일반 쪽지 전송 제한이나 이동 상태, 도착 예정 시간을 변경하지 않습니다.
+
+### 오류 응답
+
+| HTTP | code | 발생 조건 |
+| --- | --- | --- |
+| 400 | `BAD_REQUEST` | 본문 누락, 잘못된 JSON·열거값, 답장에 재답장, 미확정 약속 또는 공유 시간창 밖 |
+| 400 | `VALIDATION_ERROR` | JSON 객체에 reply가 없거나 null |
+| 401 | `AUTHENTICATION_REQUIRED` / `INVALID_TOKEN` | 토큰 누락, 만료 또는 인증 실패 |
+| 403 | `APPOINTMENT_ACCESS_DENIED` | 요청자가 약속 참여자가 아님 |
+| 404 | `NOT_FOUND` | 존재하지 않는 알림이거나 본인이 받은 알림이 아님 |
+| 404 | `APPOINTMENT_NOT_FOUND` | 약속이 존재하지 않음 |
+| 404 | `MEMBER_NOT_FOUND` | 받을 사용자가 약속 참여자가 아님 |
+| 409 | `POKE_ALREADY_REPLIED` | 같은 원본에 이미 다른 값으로 답장함 |

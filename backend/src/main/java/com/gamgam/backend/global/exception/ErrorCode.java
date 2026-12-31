@@ -6,6 +6,7 @@ public enum ErrorCode {
     POLL_CLOSED(HttpStatus.CONFLICT, "Poll is closed."),
     POLL_HAS_VOTES(HttpStatus.CONFLICT, "Poll settings cannot change after voting starts."),
     POKE_COOLDOWN(HttpStatus.TOO_MANY_REQUESTS, "Please wait before poking this member again."),
+    POKE_ALREADY_REPLIED(HttpStatus.CONFLICT, "This poke already has a different reply."),
     PROVIDER_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "External provider is unavailable or not configured."),
     BAD_REQUEST(HttpStatus.BAD_REQUEST, "Invalid request."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "Resource not found."),

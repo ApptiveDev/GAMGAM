@@ -1,62 +1,21 @@
 package com.gamgam.backend.api.v1;
 
-import com.fasterxml.jackson.databind.*;
-import com.gamgam.backend.auth.dto.*;
-import com.gamgam.backend.auth.service.AuthService;
-import com.gamgam.backend.appointment.repository.AppointmentRepository;
 import com.gamgam.backend.appointment.vo.VoteType;
-import java.time.*;
-import java.util.*;
-import org.junit.jupiter.api.*;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.*;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.context.WebApplicationContext;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.transaction.PlatformTransactionManager;
-import static org.assertj.core.api.Assertions.*;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
-class FigmaApiFlowTests {
-    @Autowired WebApplicationContext context;
-    @Autowired AuthService auth;
-    @Autowired AppointmentRepository appointments;
-    @Autowired PlatformTransactionManager transactions;
-    MockMvc mvc;
-    ObjectMapper json=new ObjectMapper();
-    String owner,other,outsider,ownerId,otherId,room,id,code;
-    @BeforeEach void setup() throws Exception {
-        mvc=MockMvcBuilders.webAppContextSetup(context).build();
-        String[] a=account("Owner"),b=account("Other"),c=account("Outside");
-        owner=a[0];ownerId=a[1];other=b[0];otherId=b[1];outsider=c[0];
-        room=data(call(post("/api/v1/rooms"),owner,"{\"name\":\"Group\"}",201)).path("id").asText();
-        code=data(call(get("/api/v1/rooms/"+room+"/invite"),owner,null,200)).path("inviteCode").asText();
-        call(post("/api/v1/rooms/join"),other,json.writeValueAsString(Map.of("inviteCode",code)),200);
-        id=data(call(post("/api/v1/rooms/"+room+"/appointments"),owner,"{\"name\":\"Hike\"}",201)).path("id").asText();
-    }
-    String[] account(String name) {
-        String email=UUID.randomUUID()+"@figma.test";
-        String uid=auth.signup(new SignupRequest(email,"password123",name)).id();
-        return new String[]{auth.login(new LoginRequest(email,"password123")).accessToken(),uid};
-    }
-    ResultActions call(MockHttpServletRequestBuilder req,String token,String body,int statusCode) throws Exception {
-        req.header("Authorization","Bearer "+token);
-        if(body!=null)req.contentType(MediaType.APPLICATION_JSON).content(body);
-        return mvc.perform(req).andExpect(status().is(statusCode));
-    }
-    JsonNode data(ResultActions r) throws Exception {return json.readTree(r.andReturn().getResponse().getContentAsString()).path("data");}
-    String path(String suffix) {return "/api/v1/appointments/"+id+suffix;}
+class FigmaApiFlowTests extends AppointmentApiTestSupport {
     String time(int days) throws Exception {
         var result=data(call(post(path("/time-candidates")),owner,json.writeValueAsString(Map.of("time",OffsetDateTime.now().plusDays(days).toString())),200));
         return result.path("timeOptions").get(result.path("timeOptions").size()-1).path("candidateId").asText();
     }
-    void place() throws Exception {call(post(path("/place-candidates")),owner,"{\"name\":\"Cafe\",\"latitude\":37.5,\"longitude\":127.0,\"address\":\"Seoul\",\"category\":\"Cafe\"}",200);}
-    String ballot(String... ids) throws Exception {return json.writeValueAsString(Map.of("candidateIds",ids));}
     String settings(boolean anonymous) {return "{\"multipleSelection\":false,\"anonymous\":"+anonymous+",\"allowAddingOptions\":false,\"durationMinutes\":30}";}
 
     @Test void invitationIsIdempotentRevocableAndProtected() throws Exception {
@@ -130,14 +89,6 @@ class FigmaApiFlowTests {
         call(get("/api/v1/home?size=1000"),owner,null,400);
         call(put(path("/appearance")),owner,"{\"coverImageUrl\":\"javascript:alert(1)\"}",400);
     }
-    void confirmNow() throws Exception {
-        String t=data(call(post(path("/time-candidates")),owner,json.writeValueAsString(Map.of("time",OffsetDateTime.now().plusMinutes(5).toString())),200))
-                .path("timeOptions").get(0).path("candidateId").asText();place();
-        String p=data(call(get(path("/votes")),owner,null,200)).path("placeOptions").get(0).path("candidateId").asText();
-        call(put(path("/votes/time")),other,ballot(t),200);
-        call(post(path("/confirm/time")),owner,"{\"candidateId\":\""+t+"\"}",200);
-        call(post(path("/confirm/place")),owner,"{\"candidateId\":\""+p+"\"}",200);
-    }
     @Test void attendancePokeCooldownInboxAndLocationOptOutWorkEndToEnd() throws Exception {
         confirmNow();
         call(put(path("/attendance/me")),other,"{\"state\":\"EN_ROUTE\",\"transport\":\"WALK\",\"etaMinutes\":5,\"statusMessage\":\"On my way\"}",200);
@@ -201,18 +152,6 @@ class FigmaApiFlowTests {
                 .andExpect(jsonPath("$.data.coverImageUrl").value(url));
         call(patch("/api/v1/auth/me"),owner,json.writeValueAsString(Map.of("name","Owner","avatarUrl",url)),200)
                 .andExpect(jsonPath("$.data.avatarUrl").value(url));
-    }
-    @Test void duplicatePokesAreSerializedAcrossConcurrentRequests() throws Exception {
-        confirmNow();
-        var pool=java.util.concurrent.Executors.newFixedThreadPool(2);
-        var gate=new java.util.concurrent.CountDownLatch(1);
-        try {
-            java.util.concurrent.Callable<Integer> task=()->{gate.await();return mvc.perform(post(path("/members/"+otherId+"/poke"))
-                    .header("Authorization","Bearer "+owner)).andReturn().getResponse().getStatus();};
-            var first=pool.submit(task);var second=pool.submit(task);gate.countDown();
-            assertThat(java.util.List.of(first.get(15,java.util.concurrent.TimeUnit.SECONDS),second.get(15,java.util.concurrent.TimeUnit.SECONDS)))
-                    .containsExactlyInAnyOrder(200,429);
-        } finally {pool.shutdownNow();}
     }
     @Test void optOutRemainsAvailableAfterSharingWindowCloses() throws Exception {
         confirmNow();

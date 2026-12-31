@@ -181,7 +181,7 @@ appearance는 전체 교체이므로 null/생략으로 해당 값을 지울 수 
 | DELETE | `/location` | 내 위치 공유 즉시 해제, 시간창 밖에서도 가능 |
 | GET | `/attendance` | 모든 약속 참여자의 이동/도착/상태/위치 요약 |
 | PUT | `/attendance/me` | 본인 상태 갱신 |
-| POST | `/members/{memberId}/poke` | 대상 참여자에게 콕 찌르기 알림 저장 |
+| POST | `/members/{memberId}/poke` | 참여자에게 쪽지 전송 또는 본문 없이 콕 찌르기 |
 
 기존 `/rooms/{id}/map`, `/rooms/{id}/location`은 호환용으로 유지합니다.
 두 경로의 id 역시 실제로는 약속 ID입니다. 새 프론트에서는 `/appointments/{id}`를 사용합니다.
@@ -209,13 +209,33 @@ appearance는 전체 교체이므로 null/생략으로 해당 값을 지울 수 
 - 콕 찌르기 쿨다운은 약속/보낸 사람/받는 사람별 5분입니다. 중복 요청은 429 `POKE_COOLDOWN`.
   `nextPokeAt`을 사용해 버튼의 남은 시간을 그립니다. 자신이나 비참여자는 찌를 수 없습니다.
 
-## 알림
+## 쪽지와 빠른 답장
 
-`GET /notifications`는 자신의 최근 콕 찌르기 100개를 반환합니다.
-`PUT /notifications/{id}/read`는 본인 알림을 읽음 처리합니다.
-응답 필드: `id`, `appointmentId`, `senderId`, `recipientId`, `createdAt`, `readAt`.
-서버 DB 알림함은 동작하지만 FCM/APNs 기기 푸시 발송은 별도 제공자 설정/연동이 필요합니다.
-현재 클라이언트는 알림함을 폴링해서 표시할 수 있습니다.
+[상세 명세](API-REFERENCE.md#쪽지와-빠른-답장)에서 카드 6종, 스티커 12종, 필드별 제한과 응답 예시를 확인하세요.
+
+1. **전송** · `POST /appointments/{id}/members/{memberId}/poke`에 카드와 문구 또는 스티커를 보냅니다. 기존 앱은 본문을 생략해도 됩니다. 빈 객체 `{}`는 거절됩니다.
+2. **조회** · `GET /notifications`는 모든 약속에서 받은 최근 알림 100개를 최신순으로 반환합니다. 기기 푸시는 제공하지 않으므로 주기적으로 조회합니다. `appointmentId`로 약속을 구분하고 `id`로 중복 표시를 방지합니다.
+3. **표시와 읽음 처리** · `readAt`이 `null`인 알림을 표시한 뒤 해당 알림에만 `PUT /notifications/{id}/read`를 본문 없이 호출합니다. 조회만으로 읽음 처리되지 않습니다.
+4. **답장** · 받은 `POKE`의 `id`로 `PUT /notifications/{id}/reply`를 호출합니다. 본문은 `{"reply":"FIVE_MINUTES"}` 형태입니다. 첫 답장은 원본을 읽음 처리하고 원래 발신자에게 새 알림을 보냅니다.
+
+| 알림 유형 | 화면 표시 |
+| --- | --- |
+| `POKE` | `card`, `text`, `stickers`를 순서대로 반영합니다. `card`가 `null`이면 기존 콕 찌르기입니다. |
+| `REPLY` | `replyToId`로 원본을 찾고 `reply`를 표시합니다. `FIVE_MINUTES`는 5분 뒤 도착, `TEN_MINUTES`는 10분 뒤 도착, `LEAVING_NOW`는 지금 출발입니다. |
+
+쪽지 전송 예시
+
+```json
+{
+  "card": "HEART",
+  "text": "어디쯤이야?",
+  "stickers": [
+    {"type": "RIBBON", "dx": 0.3, "dy": 0.6, "scale": 1.2, "rotation": 0.5}
+  ]
+}
+```
+
+빠른 답장은 원본당 한 번만 보낼 수 있습니다. 같은 값으로 재시도하면 기존 답장을 반환하고, 다른 값으로 변경하면 409 `POKE_ALREADY_REPLIED`를 반환합니다. 새 답장에도 약속 참여 및 공유 시간 조건이 적용됩니다. 답장은 일반 쪽지의 5분 제한과 `nextPokeAt`에 영향을 주지 않습니다.
 
 ## 실행과 검증
 
@@ -230,10 +250,13 @@ $env:MEDIA_BASE_URL = 'http://localhost:8080'
 
 외부 호출 테스트는 로컬 HTTP 테스트 서버를 사용하므로 실제 키가 필요 없습니다.
 `FigmaApiFlowTests`는 실제 Spring MVC/JPA/H2 경로를 통해 방 초대, 익명 단일선택,
-마감/추첨, 후보 수정/삭제, 홈/이미지, 도착, 알림 접근 제어, 동시 콕 찌르기를 검증합니다.
+마감/추첨, 후보 수정/삭제, 홈/이미지, 도착, 알림 접근 제어를 검증합니다.
+쪽지 전송·답장, 권한, 쿨다운 및 동시 요청은 `.\gradlew.bat test --tests "*PokeApiIntegrationTests"`로 따로 검증할 수 있습니다.
 
 로컬 프로필은 기존처럼 메모리 H2이며 재시작하면 이미지/새 데이터도 사라집니다.
 영속 운영은 PostgreSQL 프로필과 DB 볼륨을 사용해야 합니다. 기존 `postgres` 프로필의
 `ddl-auto: update`는 새 테이블/컬럼을 추가합니다. 운영 배포의 스키마 승인/백업은 별도입니다.
 새 테이블: `appointment_poll_settings`, `appointment_attendance`, `poke_notifications`,
 `saved_places`, `media_assets`. 기존 테이블에는 커버/아바타/카드, 방 초대 코드, 장소 상세 컬럼이 추가됩니다.
+
+기존 `poke_notifications`에는 `card`, `note_text`, `stickers`(JSON), `reply_to_id`, `reply` 컬럼이 추가됩니다. 기존 행을 위해 모두 null을 허용하며 `reply_to_id`에는 원본당 한 건만 허용하는 고유 제약이 필요합니다. `type`은 `reply_to_id` 유무로 판정합니다.
