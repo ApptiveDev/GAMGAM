@@ -253,12 +253,15 @@ void main() {
   group('콕 찌르기', () {
     /// 콕 찌르기·알림함만 있는 가짜 서버. [cooldown]이면 콕 찌르기를 429로 거절한다.
     /// [inbox]는 서버 알림함(최신순). 받은 요청은 [calls]에 남는다.
-    /// 지도 화면처럼 [start] 바로 다음에 받은 쪽지를 듣기 시작해 [received]에 모은다.
+    /// 지도 화면처럼 [start] 바로 다음에 받은 쪽지를 듣기 시작해 [received]에, 답장은 [replies]에 모은다.
+    /// 콕 찌르기 요청 본문은 [pokeBodies]에 남는다.
     Future<ApiLiveLocationRepository> start(
       List<String> calls, {
       bool cooldown = false,
       List<Map<String, dynamic>> inbox = const [],
       List<Poke>? received,
+      List<PokeReplied>? replies,
+      List<Object?>? pokeBodies,
     }) async {
       http.Response ok(Object? data) =>
           http.Response.bytes(utf8.encode(jsonEncode({'success': true, 'data': data})), 200, headers: {'content-type': 'application/json'});
@@ -266,6 +269,7 @@ void main() {
         client: MockClient((request) async {
           final path = request.url.path;
           calls.add('${request.method} $path');
+          if (path.endsWith('/poke')) pokeBodies?.add(jsonDecode(request.body));
           return switch (path) {
             '/api/v1/auth/login' => ok({
                 'accessToken': 'token',
@@ -284,6 +288,7 @@ void main() {
       live.start(appointment);
       final sub = live.events('a1').listen((e) {
         if (e case PokeReceived(:final poke)) received?.add(poke);
+        if (e case PokeReplied()) replies?.add(e);
       });
       addTearDown(sub.cancel);
       await pumpEventQueue();
@@ -292,13 +297,27 @@ void main() {
 
     const note = PokeNote(card: NoteCard.grid, text: '빨리 와');
 
-    test('보내면 서버에 콕 찌르기를 요청하고 쿨다운이 시작된다', () async {
+    test('보내면 꾸민 쪽지를 담아 콕 찌르기를 요청하고 쿨다운이 시작된다', () async {
       final calls = <String>[];
-      final live = await start(calls);
+      final bodies = <Object?>[];
+      final live = await start(calls, pokeBodies: bodies);
 
-      await live.poke('a1', 'u-2', note);
+      await live.poke(
+        'a1',
+        'u-2',
+        note.copyWith(stickers: const [
+          PlacedSticker(id: 0, sticker: NoteSticker.musicalNotes, dx: 0.3, dy: 0.6, scale: 1.2, rotation: 0.5),
+        ]),
+      );
 
       expect(calls, contains('POST /api/v1/appointments/a1/members/u-2/poke'));
+      expect(bodies.single, {
+        'card': 'GRID',
+        'text': '빨리 와',
+        'stickers': [
+          {'type': 'MUSICAL_NOTES', 'dx': 0.3, 'dy': 0.6, 'scale': 1.2, 'rotation': 0.5},
+        ],
+      });
       expect(live.pokeCooldownOf('a1', 'u-2'), greaterThan(const Duration(minutes: 4)));
       expect(live.session('a1')!.pokeCounts['u-2'], 1);
     });
@@ -312,7 +331,60 @@ void main() {
       expect(live.session('a1')!.pokeCounts['u-2'], isNull);
     });
 
-    test('알림함의 안 읽은 콕 찌르기를 기본 쪽지로 한 번만 띄우고 읽음 처리한다', () async {
+    test('받은 쪽지는 서버가 준 카드·문구·스티커로 띄운다', () async {
+      final received = <Poke>[];
+      await start([], received: received, inbox: [
+        {
+          'id': 'n1',
+          'appointmentId': 'a1',
+          'senderId': 'u-2',
+          'recipientId': 'u-me',
+          'readAt': null,
+          'type': 'POKE',
+          'card': 'CONFETTI',
+          'text': '어디야',
+          'stickers': [
+            {'type': 'HEART_ON_FIRE', 'dx': 0.2, 'dy': 0.8, 'scale': 0.5, 'rotation': -1},
+            {'type': 'NEW_STICKER', 'dx': 0.5, 'dy': 0.5, 'scale': 1, 'rotation': 0},
+            {'type': 'TWO_HEARTS', 'dx': 1, 'dy': 0, 'scale': 2, 'rotation': 0},
+          ],
+        },
+      ]);
+
+      final note = received.single.note;
+      // 앱이 모르는 카드·스티커(새 버전에서 추가)는 기본 카드로 바꾸고 스티커는 뺀다.
+      expect(note.card, NoteCard.airmail);
+      expect(note.text, '어디야');
+      expect([for (final s in note.stickers) s.sticker], [NoteSticker.heartOnFire, NoteSticker.twoHearts]);
+      expect((note.stickers.first.dx, note.stickers.first.dy, note.stickers.first.scale, note.stickers.first.rotation), (0.2, 0.8, 0.5, -1.0));
+    });
+
+    test('쪽지 내용 없이 찌른 알림(예전 앱)은 기본 쪽지로 띄운다', () async {
+      final received = <Poke>[];
+      await start([], received: received, inbox: [
+        {'id': 'n1', 'appointmentId': 'a1', 'senderId': 'u-2', 'recipientId': 'u-me', 'readAt': null, 'type': 'POKE', 'card': null},
+      ]);
+
+      expect(received.single.note.card, NoteCard.heart);
+      expect(received.single.note.text, '어디쯤이야?');
+    });
+
+    test('빠른 답장 알림은 쪽지가 아니라 답장으로 띄우고, 친구마다 가장 최근 답장 하나만 띄운다', () async {
+      final calls = <String>[];
+      final received = <Poke>[];
+      final replies = <PokeReplied>[];
+      await start(calls, received: received, replies: replies, inbox: [
+        {'id': 'r2', 'appointmentId': 'a1', 'senderId': 'u-2', 'readAt': null, 'type': 'REPLY', 'replyToId': 'p2', 'reply': 'LEAVING_NOW'},
+        {'id': 'r1', 'appointmentId': 'a1', 'senderId': 'u-2', 'readAt': null, 'type': 'REPLY', 'replyToId': 'p1', 'reply': 'TEN_MINUTES'},
+        {'id': 'r0', 'appointmentId': 'a1', 'senderId': 'u-3', 'readAt': null, 'type': 'REPLY', 'replyToId': 'p0', 'reply': 'FIVE_MINUTES'},
+      ]);
+
+      expect(received, isEmpty);
+      expect([for (final r in replies) (r.from.id, r.reply)], [('u-2', PokeReply.leavingNow), ('u-3', PokeReply.fiveMinutes)]);
+      expect(calls, containsAll(['PUT /api/v1/notifications/r2/read', 'PUT /api/v1/notifications/r1/read', 'PUT /api/v1/notifications/r0/read']));
+    });
+
+    test('알림함의 안 읽은 콕 찌르기를 한 번만 띄우고 읽음 처리한다', () async {
       final calls = <String>[];
       final received = <Poke>[];
       final live = await start(calls, received: received, inbox: [
