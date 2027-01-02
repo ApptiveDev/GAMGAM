@@ -9,9 +9,12 @@ import '../../../core/widgets/gam/pink_frame.dart';
 /// 로그인·회원가입 공통 틀. 홈처럼 로고와 도트 글씨 인사말을 위에 두고, 아래에 입력칸과 버튼을 둔다.
 /// 키보드가 올라와도 하늘 배경은 그대로 두고 내용만 스크롤한다.
 class AuthLayout extends StatelessWidget {
-  const AuthLayout({super.key, required this.greeting, required this.message, required this.fields, required this.actions});
+  const AuthLayout({super.key, required this.greeting, required this.message, required this.fields, required this.actions, this.greetingTrailing});
 
   final String greeting;
+
+  /// 인사말 오른쪽에 두는 것(가입 화면의 프로필 사진). 세로 자리를 늘리지 않아 버튼이 화면 밖으로 밀리지 않는다.
+  final Widget? greetingTrailing;
   final String message;
   final List<Widget> fields;
   final List<Widget> actions;
@@ -40,7 +43,10 @@ class AuthLayout extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 23),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(greeting, style: GamText.matrix(40).copyWith(height: 1.2)),
+                      Row(children: [
+                        Expanded(child: Text(greeting, style: GamText.matrix(40).copyWith(height: 1.2))),
+                        if (greetingTrailing case final trailing?) trailing,
+                      ]),
                       const SizedBox(height: 10),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 2),

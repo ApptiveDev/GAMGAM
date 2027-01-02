@@ -106,10 +106,19 @@ class ApiClient {
 
   Future<ApiUser> me() async => _userFrom(await _send('GET', '/api/v1/auth/me') as Map<String, dynamic>);
 
-  /// 내 이름 바꾸기(`PATCH /auth/me`, 2~30자). 바뀐 이름을 지금 세션에 반영해 화면이 다시 그린다.
-  Future<void> rename(String name) async {
-    final user = _userFrom(await _send('PATCH', '/api/v1/auth/me', {'name': name}) as Map<String, dynamic>);
-    _setSession(_token, user);
+  /// 사진 올리기(`POST /media`, 5MB 이하 JPG·PNG). 돌려받은 주소를 약속 대표사진이나 프로필 사진으로 저장해야 다른 사람도 볼 수 있다.
+  Future<String> uploadPhoto(Uint8List photo) async =>
+      (await _send('POST', '/api/v1/media', photo) as Map<String, dynamic>)['url'] as String;
+
+  /// 내 이름·프로필 사진 바꾸기(`PATCH /auth/me`, 이름 2~30자). [photo]가 없으면 서버가 지금 사진을 그대로 둔다.
+  /// 바뀐 값을 지금 세션에 반영해 화면이 다시 그린다.
+  Future<void> updateProfile({required String name, Uint8List? photo}) async {
+    final account = _user?.id;
+    final avatarUrl = photo == null ? null : await uploadPhoto(photo);
+    // 사진을 올리는 사이 로그아웃하거나 다른 계정으로 바꿨으면 그 계정을 건드리지 않는다.
+    if (_user?.id != account) return;
+    final json = await _send('PATCH', '/api/v1/auth/me', {'name': name, if (avatarUrl != null) 'avatarUrl': avatarUrl});
+    if (_user?.id == account) _setSession(_token, _userFrom(json as Map<String, dynamic>));
   }
 
   /// 서버의 내 정보(`GET /auth/me`)로 이름을 새로 읽는다. 다른 기기에서 바꾼 이름도 반영된다.
@@ -170,12 +179,19 @@ class ApiClient {
   }
 
   Future<dynamic> _request(String method, String path, [Object? body]) async {
-    final request = http.Request(method, Uri.parse('$baseUrl$path'));
-    if (_token != null) request.headers['Authorization'] = 'Bearer $_token';
-    if (body != null) {
-      request.headers['Content-Type'] = 'application/json';
-      request.body = jsonEncode(body);
+    final uri = Uri.parse('$baseUrl$path');
+    final http.BaseRequest request;
+    if (body is Uint8List) {
+      // 사진은 JSON이 아니라 파일(multipart의 file)로 보낸다.
+      request = http.MultipartRequest(method, uri)..files.add(http.MultipartFile.fromBytes('file', body, filename: 'photo.jpg'));
+    } else {
+      request = http.Request(method, uri);
+      if (body != null) {
+        request.headers['Content-Type'] = 'application/json';
+        (request as http.Request).body = jsonEncode(body);
+      }
     }
+    if (_token != null) request.headers['Authorization'] = 'Bearer $_token';
     final response = await http.Response.fromStream(await _client.send(request));
     final json = response.body.isEmpty ? null : jsonDecode(utf8.decode(response.bodyBytes));
     if (response.statusCode < 200 || response.statusCode >= 300) {

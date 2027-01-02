@@ -1,13 +1,18 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config/app_links.dart';
+import '../../core/photo/pick_photo.dart';
 import '../../core/router/app_routes.dart';
 import '../../core/theme/gam_colors.dart';
 import '../../core/theme/gam_text.dart';
 import '../../core/widgets/gam/gam_icon.dart';
+import '../../core/widgets/gam/photo_edit.dart';
 import '../../core/widgets/gam/pink_frame.dart';
 import '../../core/widgets/gam/server_image.dart';
 import '../../data/api/auth_controller.dart';
@@ -26,6 +31,9 @@ class ProfilePage extends StatefulWidget {
 
 class _ProfilePageState extends State<ProfilePage> {
   final _scroll = ScrollController();
+
+  /// 프로필을 저장하는 중. 사진을 올리는 동안 두 번 누르지 않게 버튼을 잠근다.
+  var _saving = false;
 
   /// Figma는 상단 바 42를 비운 화면 기준이다. 기기 상단 바가 더 높으면 그만큼 내린다. (메인화면과 같음)
   static const _figmaStatusBar = 42.0;
@@ -61,15 +69,20 @@ class _ProfilePageState extends State<ProfilePage> {
     if (!opened && mounted) _toast('페이지를 열지 못했어요. 잠시 후 다시 시도해 주세요');
   }
 
-  /// 지금은 이름만 고친다. 서버 규칙대로 2~30자.
-  Future<void> _editProfile(String current) async {
-    final name = await showDialog<String>(context: context, builder: (_) => _NameDialog(current: current));
-    if (name == null || name == current || !mounted) return;
+  /// 사진과 이름을 고친다. 이름은 서버 규칙대로 2~30자.
+  Future<void> _editProfile(Participant me) async {
+    final edit = await showDialog<_ProfileEdit>(context: context, builder: (_) => _ProfileDialog(me: me));
+    if (edit == null || (edit.name == me.name && edit.photo == null) || !mounted) return;
+    final repo = context.read<AppointmentRepository>();
+    setState(() => _saving = true);
     try {
-      await context.read<AuthController>().rename(name);
+      await context.read<AuthController>().updateProfile(name: edit.name, photo: edit.photo);
+      // 약속·그룹의 참여자 목록에 있는 내 사진과 이름도 새로 읽는다.
+      unawaited(repo.refresh());
     } catch (_) {
-      if (mounted) _toast('이름을 바꾸지 못했어요. 2~30자로 다시 시도해 주세요');
+      if (mounted) _toast('프로필을 바꾸지 못했어요. 잠시 후 다시 시도해 주세요');
     }
+    if (mounted) setState(() => _saving = false);
   }
 
   Future<void> _openLocationSharing() async {
@@ -106,11 +119,11 @@ class _ProfilePageState extends State<ProfilePage> {
           Row(children: [
             Expanded(
               child: _HeadButton(
-                '프로필 수정',
+                _saving ? '저장하는 중…' : '프로필 수정',
                 fill: GamColors.blueChip,
                 border: GamColors.blueChipBorder,
                 textColor: Colors.white,
-                onTap: () => _editProfile(me.name),
+                onTap: _saving ? null : () => _editProfile(me),
               ),
             ),
             const SizedBox(width: 8),
@@ -172,14 +185,7 @@ class _ProfileHead extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(children: [
-        Container(
-          width: 81,
-          height: 81,
-          clipBehavior: Clip.antiAlias,
-          decoration: const BoxDecoration(shape: BoxShape.circle, color: GamColors.surface),
-          foregroundDecoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: GamColors.text800)),
-          child: ProfileImage(me),
-        ),
+        ProfileCircle(child: ProfileImage(me)),
         const SizedBox(height: 22),
         Text(me.name, textAlign: TextAlign.center, style: GamText.title20.copyWith(letterSpacing: -0.85)),
         if (email != null) ...[
@@ -206,7 +212,7 @@ class _HeadButton extends StatelessWidget {
   final Color fill;
   final Color? border;
   final Color textColor;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -303,17 +309,21 @@ class _LocationSharingSheet extends StatelessWidget {
   }
 }
 
-class _NameDialog extends StatefulWidget {
-  const _NameDialog({required this.current});
+/// 프로필 수정 창에서 저장한 값. 사진을 새로 고르지 않았으면 [photo]는 null.
+typedef _ProfileEdit = ({String name, Uint8List? photo});
 
-  final String current;
+class _ProfileDialog extends StatefulWidget {
+  const _ProfileDialog({required this.me});
+
+  final Participant me;
 
   @override
-  State<_NameDialog> createState() => _NameDialogState();
+  State<_ProfileDialog> createState() => _ProfileDialogState();
 }
 
-class _NameDialogState extends State<_NameDialog> {
-  late final _name = TextEditingController(text: widget.current)..addListener(() => setState(() {}));
+class _ProfileDialogState extends State<_ProfileDialog> {
+  late final _name = TextEditingController(text: widget.me.name)..addListener(() => setState(() {}));
+  Uint8List? _photo;
 
   @override
   void dispose() {
@@ -323,21 +333,42 @@ class _NameDialogState extends State<_NameDialog> {
 
   bool get _valid => _name.text.trim().length >= 2;
 
+  Future<void> _pickPhoto() async {
+    final photo = await pickPhoto(context);
+    if (photo != null && mounted) setState(() => _photo = photo);
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
         backgroundColor: GamColors.surface,
-        title: Text('이름 바꾸기', style: GamText.section16.copyWith(fontSize: 18)),
-        content: TextField(
-          controller: _name,
-          autofocus: true,
-          maxLength: 30,
-          // 테마 커서가 흰색이라 밝은 창에서는 안 보인다.
-          cursorColor: GamColors.text900,
-          decoration: const InputDecoration(hintText: '2~30자'),
-        ),
+        scrollable: true,
+        title: Text('사진과 이름 바꾸기', style: GamText.section16.copyWith(fontSize: 18)),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          PhotoEdit(
+            label: '프로필 사진 고르기',
+            onTap: _pickPhoto,
+            child: ProfileCircle(
+              child: switch (_photo) {
+                final photo? => Image.memory(photo, fit: BoxFit.cover, gaplessPlayback: true),
+                null => ProfileImage(widget.me),
+              },
+            ),
+          ),
+          const SizedBox(height: 20),
+          TextField(
+            controller: _name,
+            maxLength: 30,
+            // 테마 커서가 흰색이라 밝은 창에서는 안 보인다.
+            cursorColor: GamColors.text900,
+            decoration: const InputDecoration(hintText: '2~30자'),
+          ),
+        ]),
         actions: [
           TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('취소')),
-          TextButton(onPressed: _valid ? () => Navigator.of(context).pop(_name.text.trim()) : null, child: const Text('저장')),
+          TextButton(
+            onPressed: _valid ? () => Navigator.of(context).pop<_ProfileEdit>((name: _name.text.trim(), photo: _photo)) : null,
+            child: const Text('저장'),
+          ),
         ],
       );
 }

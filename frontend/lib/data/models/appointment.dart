@@ -183,6 +183,8 @@ class Appointment {
     String? groupId,
     String? imageAsset,
     String? coverImageUrl,
+    // 대표사진을 없애고 기본 그림으로 되돌린다. coverImageUrl의 null은 "그대로"라는 뜻이라 따로 받는다.
+    bool clearCover = false,
     VoteSettings? timeVoteSettings,
     VoteSettings? placeVoteSettings,
     bool? timeVoteClosed,
@@ -213,7 +215,7 @@ class Appointment {
         lateCount: lateCount ?? this.lateCount,
         groupId: groupId ?? this.groupId,
         imageAsset: imageAsset ?? this.imageAsset,
-        coverImageUrl: coverImageUrl ?? this.coverImageUrl,
+        coverImageUrl: clearCover ? null : coverImageUrl ?? this.coverImageUrl,
         createdAt: createdAt,
         timeVoteSettings: timeVoteSettings ?? this.timeVoteSettings,
         placeVoteSettings: placeVoteSettings ?? this.placeVoteSettings,

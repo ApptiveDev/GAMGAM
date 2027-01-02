@@ -145,7 +145,7 @@ void main() {
     final (repo, calls) = await load({
       'PATCH /api/v1/auth/me': {'id': 'u-me', 'name': '예은2'},
     });
-    await repo.client.rename('예은2');
+    await repo.client.updateProfile(name: '예은2');
     expect(calls, ['PATCH /api/v1/auth/me {"name":"예은2"}']);
     expect(repo.me.name, '예은2');
   });

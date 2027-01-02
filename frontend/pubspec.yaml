@@ -25,11 +25,15 @@ dependencies:
   gal: ^3.0.2
   share_plus: ^13.3.1
   url_launcher: ^6.3.3
+  image_picker: ^1.2.4
+  image: ^4.15.1
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
+  image_picker_platform_interface: ^2.11.2
+  plugin_platform_interface: ^2.1.8
 
 flutter:
   uses-material-design: true
