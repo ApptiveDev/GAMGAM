@@ -113,6 +113,8 @@ class _LocationConsentPageState extends State<LocationConsentPage> {
                   disabledBackgroundColor: GamColors.pink.withValues(alpha: 0.5),
                   foregroundColor: GamColors.text900,
                   padding: const EdgeInsets.symmetric(vertical: 16),
+                  // 데스크톱 웹은 기본으로 버튼을 촘촘하게(높이 32) 그리므로 Figma 높이 48로 고정한다.
+                  visualDensity: VisualDensity.standard,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(51)),
                   textStyle: GamText.body16,
                 ),
