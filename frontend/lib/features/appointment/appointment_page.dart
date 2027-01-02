@@ -64,10 +64,57 @@ class _AppointmentPageState extends State<AppointmentPage> {
   /// 주소로 바로 들어와 목록에 없던 약속을 서버에서 받는 중.
   var _fetching = false;
 
+  /// 화면을 보는 동안 다른 사람의 투표·참여·확정을 다시 읽는 간격.
+  static const _refreshEvery = Duration(seconds: 5);
+  Timer? _refreshTimer;
+  var _refreshing = false;
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
     _open();
+    _startRefreshing();
+    // 앱이 뒤로 가 있는 동안은 멈추고, 돌아오면 바로 한 번 읽는다.
+    _lifecycle = AppLifecycleListener(
+      onHide: () => _refreshTimer?.cancel(),
+      onShow: () {
+        _refresh();
+        _startRefreshing();
+      },
+    );
+  }
+
+  void _startRefreshing() {
+    _refreshTimer?.cancel();
+    _refreshTimer = Timer.periodic(_refreshEvery, (_) => _refresh());
+  }
+
+  /// 지금 보이는 화면일 때만 약속과 투표 현황을 다시 읽는다. 앞 요청이 안 끝났거나 끝난 약속이면 건너뛴다.
+  Future<void> _refresh() async {
+    if (_refreshing || _fetching || !mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    final repo = context.read<AppointmentRepository>();
+    if (repo.findById(widget.appointmentId)?.isCompleted ?? true) return;
+    _refreshing = true;
+    try {
+      await repo.refreshAppointment(widget.appointmentId);
+      if (mounted) await repo.refreshVotes(widget.appointmentId);
+    } finally {
+      _refreshing = false;
+    }
+    if (mounted) _dropRemovedPicks(repo.findById(widget.appointmentId));
+  }
+
+  /// 고르는 사이 약속장이 지운 후보는 선택에서도 뺀다. 남겨 두면 투표가 거절된다.
+  void _dropRemovedPicks(Appointment? a) {
+    if (a == null) return;
+    final times = {for (final o in a.timeOptions) o.id};
+    final placeGone = _pickedPlace != null && !a.placeOptions.any((o) => o.id == _pickedPlace);
+    if (times.containsAll(_pickedTimes) && !placeGone) return;
+    setState(() {
+      _pickedTimes.retainAll(times);
+      if (placeGone) _pickedPlace = null;
+    });
   }
 
   /// 약속을 서버에서 다시 읽고(`GET /appointments/{id}`) 투표 현황을 받는다.
@@ -84,6 +131,8 @@ class _AppointmentPageState extends State<AppointmentPage> {
 
   @override
   void dispose() {
+    _refreshTimer?.cancel();
+    _lifecycle.dispose();
     _scroll.dispose();
     super.dispose();
   }
