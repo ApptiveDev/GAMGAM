@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/photo/pick_photo.dart';
 import '../../core/router/app_routes.dart';
 import '../../core/theme/gam_colors.dart';
 import '../../core/theme/gam_text.dart';
@@ -13,6 +15,7 @@ import '../../core/widgets/gam/gam_buttons.dart';
 import '../../core/widgets/gam/gam_icon.dart';
 import '../../core/widgets/gam/member_avatars.dart';
 import '../../core/widgets/gam/photo_card.dart';
+import '../../core/widgets/gam/photo_edit.dart';
 import '../../core/widgets/gam/pink_frame.dart';
 import '../../core/widgets/gam/server_image.dart';
 import '../../data/mock/mock_data.dart';
@@ -590,7 +593,7 @@ class _Header extends StatelessWidget {
     };
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        PhotoCard(image: CoverImage(a), width: 122, height: 133.349),
+        _CoverPhoto(appointment: a, editable: host),
         const SizedBox(width: 17),
         Expanded(
           child: Padding(
@@ -663,6 +666,72 @@ class _Header extends StatelessWidget {
   }
 
   static void _copyInvite(BuildContext context, Appointment a) => copyGroupInvite(context, a.groupId);
+}
+
+/// 약속 대표사진. 약속장이 누르면 앨범에서 골라 바꾼다(서버도 약속장만 받는다).
+/// 이미 넣은 사진이 있으면 다시 고를지 기본 그림으로 되돌릴지 먼저 묻는다.
+class _CoverPhoto extends StatefulWidget {
+  const _CoverPhoto({required this.appointment, required this.editable});
+
+  final Appointment appointment;
+  final bool editable;
+
+  @override
+  State<_CoverPhoto> createState() => _CoverPhotoState();
+}
+
+class _CoverPhotoState extends State<_CoverPhoto> {
+  var _saving = false;
+
+  Future<void> _edit() async {
+    if (widget.appointment.coverImageUrl != null) {
+      final reset = await showModalBottomSheet<bool>(context: context, builder: (_) => const _CoverPhotoSheet());
+      if (reset == null || !mounted) return;
+      if (reset) return _save(null);
+    }
+    final photo = await pickPhoto(context);
+    if (photo != null && mounted) await _save(photo);
+  }
+
+  Future<void> _save(Uint8List? photo) async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _saving = true);
+    try {
+      await context.read<AppointmentRepository>().setCoverPhoto(widget.appointment.id, photo);
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text('대표사진을 바꾸지 못했어요. 잠시 후 다시 시도해 주세요')));
+    }
+    if (mounted) setState(() => _saving = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final card = PhotoCard(image: CoverImage(widget.appointment), width: 122, height: 133.349);
+    if (!widget.editable) return card;
+    return PhotoEdit(label: '대표사진 바꾸기', busy: _saving, onTap: _edit, badgeOffset: const Offset(4, 4), child: card);
+  }
+}
+
+/// 다시 고르기면 false, 기본 그림으로 되돌리기면 true로 닫힌다.
+class _CoverPhotoSheet extends StatelessWidget {
+  const _CoverPhotoSheet();
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 28, 20, 20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            Text('대표사진', style: GamText.section16.copyWith(fontSize: 18)),
+            const SizedBox(height: 12),
+            for (final (label, reset) in [('앨범에서 고르기', false), ('기본 그림으로 되돌리기', true)])
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(label, style: GamText.name15),
+                onTap: () => Navigator.of(context).pop(reset),
+              ),
+          ]),
+        ),
+      );
 }
 
 /// 투표 중인 섹션 제목 아래 "방금 전 · 30분 후 종료". 남은 시간이 줄어들도록 30초마다 다시 그린다.

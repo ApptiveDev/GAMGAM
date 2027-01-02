@@ -86,6 +86,9 @@ abstract class AppointmentRepository extends ChangeNotifier {
 
   Future<void> rename(String appointmentId, String name);
 
+  /// 약속 대표사진 바꾸기(약속장만). [photo]가 null이면 기본 그림으로 되돌린다.
+  Future<void> setCoverPhoto(String appointmentId, Uint8List? photo);
+
   /// 투표와 관계없이 약속에 참여한다. 이미 참여 중이어도 성공이다.
   Future<void> join(String appointmentId);
 

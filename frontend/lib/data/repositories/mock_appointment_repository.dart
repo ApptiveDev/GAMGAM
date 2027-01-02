@@ -137,6 +137,13 @@ class MockAppointmentRepository extends AppointmentRepository {
     _update(appointmentId, (a) => a.copyWith(name: name));
   }
 
+  /// 목업은 사진을 올릴 곳이 없어 바꿨다는 표시만 남긴다.
+  @override
+  Future<void> setCoverPhoto(String appointmentId, Uint8List? photo) async {
+    await Future.delayed(_latency);
+    _update(appointmentId, (a) => a.copyWith(coverImageUrl: photo == null ? null : 'mock-cover', clearCover: photo == null));
+  }
+
   @override
   Future<void> join(String appointmentId) async {
     await Future.delayed(_latency);

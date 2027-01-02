@@ -56,11 +56,12 @@ void main() {
     expect(find.byType(SnackBar), findsNothing);
   });
 
-  testWidgets('내정보: 프로필 수정은 이름 입력 창을 연다', (tester) async {
+  testWidgets('내정보: 프로필 수정은 사진·이름 창을 연다', (tester) async {
     final repo = await open(tester);
     await tester.tap(find.text('프로필 수정'));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('이름 바꾸기'), findsOneWidget);
+    expect(find.text('사진과 이름 바꾸기'), findsOneWidget);
+    expect(find.byTooltip('프로필 사진 고르기'), findsOneWidget);
     expect(find.widgetWithText(TextField, repo.me.name), findsOneWidget);
   });
 

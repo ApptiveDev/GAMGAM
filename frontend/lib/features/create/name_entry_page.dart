@@ -1,12 +1,18 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/photo/pick_photo.dart';
 import '../../core/router/app_routes.dart';
 import '../../core/theme/gam_colors.dart';
 import '../../core/theme/gam_text.dart';
 import '../../core/widgets/gam/gam_buttons.dart';
+import '../../core/widgets/gam/photo_card.dart';
+import '../../core/widgets/gam/photo_edit.dart';
 import '../../core/widgets/gam/pink_frame.dart';
+import '../../core/widgets/gam/server_image.dart';
 import '../../data/api/api_client.dart';
 import '../../data/repositories/appointment_repository.dart';
 
@@ -40,6 +46,9 @@ class _NameEntryPageState extends State<NameEntryPage> {
   late final TextEditingController _name;
   var _saving = false;
 
+  /// 약속을 만들 때 고른 대표사진. 고르지 않으면 기본 그림이다.
+  Uint8List? _photo;
+
   @override
   void initState() {
     super.initState();
@@ -65,6 +74,7 @@ class _NameEntryPageState extends State<NameEntryPage> {
     if (name.isEmpty || _saving) return;
     setState(() => _saving = true);
     final repo = context.read<AppointmentRepository>();
+    final messenger = ScaffoldMessenger.of(context);
     try {
       switch (widget._kind) {
         case _Kind.group:
@@ -73,6 +83,14 @@ class _NameEntryPageState extends State<NameEntryPage> {
         case _Kind.appointment:
           // 서버가 돌려준 약속 id로 상세를 연다.
           final appointment = await repo.createAppointment(groupId: widget.groupId!, name: name);
+          // 약속은 이미 만들어졌으므로 사진만 실패하면 약속으로 들어가서 알려 준다.
+          if (_photo case final photo?) {
+            try {
+              await repo.setCoverPhoto(appointment.id, photo);
+            } catch (_) {
+              messenger.showSnackBar(const SnackBar(content: Text('약속은 만들었지만 사진을 올리지 못했어요. 약속 화면에서 다시 넣어 주세요')));
+            }
+          }
           if (mounted) context.pushReplacement(AppRoutes.room(appointment.id));
         case _Kind.rename:
           await repo.rename(widget.appointmentId!, name);
@@ -86,6 +104,11 @@ class _NameEntryPageState extends State<NameEntryPage> {
     }
   }
 
+  Future<void> _pickPhoto() async {
+    final photo = await pickPhoto(context);
+    if (photo != null && mounted) setState(() => _photo = photo);
+  }
+
   String _errorMessage(Object error) => switch (error) {
         ApiException(statusCode: 403) => widget._kind == _Kind.rename ? '약속장만 이름을 바꿀 수 있어요' : '이 그룹에 약속을 만들 수 없어요',
         ApiException(statusCode: 400) => '이름은 50자까지 쓸 수 있어요',
@@ -97,10 +120,26 @@ class _NameEntryPageState extends State<NameEntryPage> {
         fadeStart: 0.082,
         fadeEnd: 0.464,
         child: SafeArea(
-            child: Center(
+            child: Align(
+              // 대표사진이 있으면 위에서부터 놓는다. 가운데에 두면 제목이 Figma 자리(위에서 200)보다 내려가 밝은 배경에서 안 보인다.
+              alignment: widget._kind == _Kind.appointment ? Alignment.topCenter : Alignment.center,
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 19),
+                padding: EdgeInsets.fromLTRB(19, widget._kind == _Kind.appointment ? 12 : 0, 19, 0),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  if (widget._kind == _Kind.appointment) ...[
+                    PhotoEdit(
+                      label: '대표사진 고르기',
+                      onTap: _saving ? null : _pickPhoto,
+                      badgeOffset: const Offset(8, 8),
+                      child: PhotoCard(
+                        image: switch (_photo) {
+                          final photo? => Image.memory(photo, fit: BoxFit.cover, gaplessPlayback: true),
+                          null => Image.asset(ServerImage.defaultCover, fit: BoxFit.cover),
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 28),
+                  ],
                   Text(_title, style: GamText.title20.copyWith(color: GamColors.onBlueTitle)),
                   const SizedBox(height: 54),
                   TextField(
@@ -125,7 +164,10 @@ class _NameEntryPageState extends State<NameEntryPage> {
                     PillButton('취소', style: PillStyle.outline, onTap: () => context.pop()),
                     const SizedBox(width: 20),
                     PillButton(
-                      widget._kind == _Kind.rename ? '변경' : '만들기',
+                      switch (widget._kind) {
+                        _Kind.rename => '변경',
+                        _ => _saving && _photo != null ? '만드는 중…' : '만들기',
+                      },
                       onTap: _name.text.trim().isEmpty || _saving ? null : _submit,
                     ),
                   ]),

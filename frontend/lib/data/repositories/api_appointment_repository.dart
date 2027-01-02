@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../api/api_client.dart';
 import '../models/appointment.dart';
 import '../models/decision_template.dart';
@@ -228,6 +230,25 @@ class ApiAppointmentRepository extends MockAppointmentRepository {
     if (!isServerAppointment(appointmentId)) return super.rename(appointmentId, name);
     final server = _fromJson(await client.patch('/api/v1/appointments/$appointmentId', {'name': name}) as Map<String, dynamic>);
     updateFromServer(appointmentId, (a) => a.copyWith(name: server.name));
+  }
+
+  /// 약속 대표사진 바꾸기: 사진을 올리고(`POST /media`) 그 주소를 저장한다(`PUT /appointments/{id}/appearance`, 약속장만).
+  /// 서버는 보내지 않은 카드 글·모양을 지우므로, 저장하기 직전 값을 읽어 함께 보낸다.
+  @override
+  Future<void> setCoverPhoto(String appointmentId, Uint8List? photo) async {
+    if (!isServerAppointment(appointmentId)) return super.setCoverPhoto(appointmentId, photo);
+    final url = photo == null ? null : await client.uploadPhoto(photo);
+    final path = '/api/v1/appointments/$appointmentId';
+    final current = await client.get(path) as Map<String, dynamic>;
+    final server = _fromJson(await client.put('$path/appearance', {
+      'coverImageUrl': url,
+      'cardText': current['cardText'],
+      'cardStyle': current['cardStyle'],
+    }) as Map<String, dynamic>);
+    updateFromServer(
+      appointmentId,
+      (a) => a.copyWith(coverImageUrl: server.coverImageUrl, clearCover: server.coverImageUrl == null),
+    );
   }
 
   /// 벌칙 정하기(`PUT /appointments/{id}/penalty`). 약속장만, 시간·장소가 둘 다 정해지기 전까지.
