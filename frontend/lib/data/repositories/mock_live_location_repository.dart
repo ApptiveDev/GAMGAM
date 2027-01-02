@@ -126,6 +126,14 @@ class MockLiveLocationRepository extends LiveLocationRepository {
     _controller(appointmentId).add(PokeReceived(Poke(from: from.participant, to: me.participant, note: note)));
   }
 
+  /// 내가 찌른 친구가 빠른 답장을 보냈다(서버 알림).
+  @protected
+  void receiveReply(String appointmentId, String fromId, PokeReply reply) {
+    final from = _sims[appointmentId]?.session.byId(fromId);
+    if (from == null) return;
+    _controller(appointmentId).add(PokeReplied(from.participant, reply));
+  }
+
   /// 서버가 알려준 콕 찌르기 쿨다운 끝나는 시각. null이면 지금 바로 찌를 수 있다.
   @protected
   void setPokeCooldown(String appointmentId, String targetId, DateTime? until) {
@@ -170,7 +178,7 @@ class MockLiveLocationRepository extends LiveLocationRepository {
     _cooldowns['$appointmentId/$targetId'] = DateTime.now().add(pokeCooldown);
     _countPoke(sim, targetId);
     notifyListeners();
-    // 콕 찌르기 API가 아직 없다. 서버 약속에서는 가짜 답장을 보내지 않는다.
+    // 서버 약속은 친구가 보낸 진짜 답장을 알림함에서 받는다.
     if (isLiveFromServer(appointmentId)) return;
 
     // 목업 연출: 상대가 알림에서 바로 답장한다.

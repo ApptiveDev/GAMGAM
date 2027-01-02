@@ -13,7 +13,7 @@ import 'mock_live_location_repository.dart';
 
 /// 서버 약속은 위치 API(PUT /location, GET /map)와 도착 현황(GET /attendance)으로 그리고, 나머지는 목업 시뮬레이션을 쓴다.
 ///
-/// 서버가 아직 주지 않는 것: 친구의 공유 범위(BASIC·CLOSE 구분), 콕 찌르기 쪽지 내용·답장·횟수.
+/// 서버가 아직 주지 않는 것: 친구의 공유 범위(BASIC·CLOSE 구분), 콕 찌르기 횟수.
 class ApiLiveLocationRepository extends MockLiveLocationRepository {
   ApiLiveLocationRepository({
     super.meId,
@@ -47,11 +47,10 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
   /// 서버는 5분 넘게 갱신이 없는 ETA를 지우므로, 이동 중이면 이 간격으로 다시 신고한다.
   static const _etaRefresh = Duration(seconds: 30);
 
-  /// 서버 콕 찌르기에는 쪽지 내용(카드·문구·스티커)이 없다. 받은 쪽은 이 기본 쪽지로 보여준다.
-  /// (목업에서 친구가 나를 찌를 때와 같은 쪽지. 백엔드에 쪽지 내용 필드를 요청해 두었다)
-  static const _serverNote = PokeNote(card: NoteCard.heart, text: '어디쯤이야?');
+  /// 쪽지 내용 없이 온 콕 찌르기(예전 앱)는 이 기본 쪽지로 보여준다. 목업에서 친구가 나를 찌를 때와 같은 쪽지.
+  static const _defaultNote = PokeNote(card: NoteCard.heart, text: '어디쯤이야?');
 
-  /// 이미 띄운 콕 찌르기 알림. 읽음 처리가 실패해도 다시 띄우지 않는다.
+  /// 이미 띄운 콕 찌르기·답장 알림. 읽음 처리가 실패해도 다시 띄우지 않는다.
   final _seenPokes = <String>{};
 
   /// 약속별로 마지막에 보낸 위치 업로드. 공유를 끌 때 이게 끝나기를 기다린다.
@@ -147,13 +146,13 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
     _expirePins(appointmentId);
   }
 
-  /// 콕 찌르기 보내기(`POST /members/{id}/poke`). 서버에는 쪽지 내용 없이 찔렀다는 사실만 간다.
+  /// 콕 찌르기 보내기(`POST /members/{id}/poke`). 꾸민 쪽지(카드·문구·스티커)를 같이 보낸다.
   /// 5분 쿨다운에 걸리면(429, 다른 기기에서 이미 찌름) 서버 쿨다운을 따른다.
   @override
   Future<void> poke(String appointmentId, String targetId, PokeNote note) async {
     if (!isLiveFromServer(appointmentId)) return super.poke(appointmentId, targetId, note);
     try {
-      await _client.post('/api/v1/appointments/$appointmentId/members/$targetId/poke');
+      await _client.post('/api/v1/appointments/$appointmentId/members/$targetId/poke', noteToJson(note));
     } on ApiException catch (e) {
       if (e.statusCode == 429) {
         setPokeCooldown(appointmentId, targetId, DateTime.now().add(pokeCooldown));
@@ -167,8 +166,9 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
     await super.poke(appointmentId, targetId, note);
   }
 
-  /// 알림함(`GET /notifications`)에서 이 약속의 안 읽은 콕 찌르기를 받은 쪽지로 띄우고 읽음 처리한다.
-  /// 지도를 늦게 열어 여러 개 쌓여 있으면 가장 최근 것 하나만 띄운다.
+  /// 알림함(`GET /notifications`)에서 이 약속의 안 읽은 알림을 띄우고 읽음 처리한다.
+  /// - 콕 찌르기(POKE): 받은 쪽지로 띄운다. 지도를 늦게 열어 여러 개 쌓여 있으면 가장 최근 것 하나만.
+  /// - 빠른 답장(REPLY): 내가 찌른 친구의 답장을 토스트로 띄운다. 친구마다 가장 최근 것 하나만.
   Future<void> _syncPokes(String appointmentId) async {
     try {
       final unread = [
@@ -177,7 +177,14 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
       ];
       if (unread.isEmpty) return;
       // 서버는 최신순으로 준다.
-      receivePoke(appointmentId, _localId(unread.first['senderId'] as String), _serverNote);
+      final repliers = <String>{};
+      for (final n in unread) {
+        final from = _localId(n['senderId'] as String);
+        final reply = _enumOf(PokeReply.values, n['reply']);
+        if (n['type'] == 'REPLY' && reply != null && repliers.add(from)) receiveReply(appointmentId, from, reply);
+      }
+      final pokes = unread.where((n) => n['type'] != 'REPLY');
+      if (pokes.isNotEmpty) receivePoke(appointmentId, _localId(pokes.first['senderId'] as String), noteFromJson(pokes.first));
       for (final n in unread) {
         final id = n['id'] as String;
         _seenPokes.add(id);
@@ -263,6 +270,51 @@ class ApiLiveLocationRepository extends MockLiveLocationRepository {
         Transport.bus || Transport.subway => 'TRANSIT',
         Transport.car => 'CAR',
       };
+
+  /// 앱 쪽지 → 서버 요청 본문. 스티커는 붙인 순서(아래→위)대로 보낸다.
+  @visibleForTesting
+  static Map<String, dynamic> noteToJson(PokeNote note) => {
+        'card': _serverName(note.card),
+        'text': note.text,
+        'stickers': [
+          for (final s in note.stickers)
+            {'type': _serverName(s.sticker), 'dx': s.dx, 'dy': s.dy, 'scale': s.scale, 'rotation': s.rotation},
+        ],
+      };
+
+  /// 서버 알림 → 앱 쪽지. 카드가 없으면 쪽지 없이 찌른 것이라 [_defaultNote]를 쓴다.
+  /// 앱이 모르는 카드·스티커(새 버전에서 추가된 것)는 기본 카드로 바꾸거나 뺀다.
+  @visibleForTesting
+  static PokeNote noteFromJson(Map<String, dynamic> json) {
+    if (json['card'] == null) return _defaultNote;
+    final stickers = (json['stickers'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+    return PokeNote(
+      card: _enumOf(NoteCard.values, json['card']) ?? NoteCard.airmail,
+      text: json['text'] as String?,
+      stickers: [
+        for (final (i, s) in stickers.indexed)
+          if (_enumOf(NoteSticker.values, s['type']) case final sticker?)
+            PlacedSticker(
+              id: i,
+              sticker: sticker,
+              dx: (s['dx'] as num).toDouble(),
+              dy: (s['dy'] as num).toDouble(),
+              scale: (s['scale'] as num).toDouble(),
+              rotation: (s['rotation'] as num).toDouble(),
+            ),
+      ],
+    );
+  }
+
+  /// 앱 enum 이름(musicalNotes) → 서버 enum 이름(MUSICAL_NOTES).
+  static String _serverName(Enum value) => value.name.replaceAllMapped(RegExp('[A-Z]'), (m) => '_${m[0]}').toUpperCase();
+
+  static T? _enumOf<T extends Enum>(List<T> values, Object? serverName) {
+    for (final value in values) {
+      if (_serverName(value) == serverName) return value;
+    }
+    return null;
+  }
 
   /// 도착 현황(`GET /attendance`)을 반영한다: 상태·ETA·도착 시각·이동수단·상태 메시지·지각 여부·콕 찌르기 쿨다운.
   /// 위치는 지도 응답([applyServerPositions])이 맡는다. 내 ETA·출발 여부는 기기 GPS로 계산한 값을 지킨다.
